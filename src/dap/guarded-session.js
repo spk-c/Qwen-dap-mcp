@@ -166,6 +166,30 @@ export class GuardedDapSession extends DapSession {
         this.assertLiveOperation('setDataBreakpoints');
         return super.setDataBreakpoints(breakpoints);
     }
+    async evaluate(expression, frameId, context = 'watch') {
+        this.assertLiveOperation('evaluate');
+        return super.evaluate(expression, frameId, context);
+    }
+    async setBreakpoints(source, lines) {
+        this.assertLiveOperation('setBreakpoints');
+        return super.setBreakpoints(source, lines);
+    }
+    async setSourceBreakpoints(source, breakpoints) {
+        this.assertLiveOperation('setSourceBreakpoints');
+        return super.setSourceBreakpoints(source, breakpoints);
+    }
+    async setFunctionBreakpoints(breakpoints) {
+        this.assertLiveOperation('setFunctionBreakpoints');
+        return super.setFunctionBreakpoints(breakpoints);
+    }
+    async setInstructionBreakpoints(breakpoints) {
+        this.assertLiveOperation('setInstructionBreakpoints');
+        return super.setInstructionBreakpoints(breakpoints);
+    }
+    async setExceptionBreakpoints(filters, filterOptions) {
+        this.assertLiveOperation('setExceptionBreakpoints');
+        return super.setExceptionBreakpoints(filters, filterOptions);
+    }
     assertLiveOperation(operation) {
         if (this.postmortem) {
             throw new DapError(`Cannot ${operation} in a postmortem crash-dump session. The dump is frozen state; inspect it with debug_snapshot, stack, variables, registers, modules, memory, or disassembly instead.`);
