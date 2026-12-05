@@ -4,6 +4,8 @@ import {parseAddress} from '../src/diagnostics/address-parser.js';
 
 // Fixed table from the audit (docs/bug-audit-2026-11-04.md, F-3) plus
 // boundary cases that pin each mode's normalization behavior.
+// Signed hex expectations updated per docs/bug-audit-2026-11-28.md (F-8):
+// a leading '-' is honored in every mode instead of being dropped.
 // [input, lenient, hex-only, exact]
 const CASES = [
   ['0x10', 16n, 16n, 16n],
@@ -19,8 +21,12 @@ const CASES = [
   ['0x_10', 16n, undefined, 16n],
   ['0x10x', 16n, 16n, undefined],
   ['4096', 4096n, undefined, undefined],
-  ['-0x10', 16n, 16n, undefined],
+  ['-0x10', -16n, -16n, -16n],
+  ['-0x1f', -31n, -31n, -31n],
+  [' -0x10 ', -16n, -16n, -16n],
+  ['- 0x10', -16n, -16n, -16n],
   ['0x', undefined, undefined, undefined],
+  ['-', undefined, undefined, undefined],
 ];
 
 test('shared parseAddress: fixed expectations per mode', () => {
