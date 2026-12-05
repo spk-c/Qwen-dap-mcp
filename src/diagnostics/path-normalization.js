@@ -27,9 +27,37 @@ export function normalizeDiagnosticPath(value) {
         return '/';
     return value.replace(/\/+$/, '');
 }
+/**
+ * Collapse `.`/`..` segments before a containment check: a raw string prefix
+ * test accepts `c:/proj/sub/../../evil.dll` for root `c:/proj` even though the
+ * resolved path leaves the root.
+ */
+function resolveDotSegments(value) {
+    if (!value)
+        return value;
+    const anchor = value.startsWith('//') ? '//' : value.startsWith('/') ? '/' : '';
+    const resolved = [];
+    for (const segment of value.split('/')) {
+        if (segment === '' || segment === '.')
+            continue;
+        if (segment !== '..') {
+            resolved.push(segment);
+            continue;
+        }
+        if (resolved.length > 0)
+            resolved.pop();
+        else if (!anchor)
+            resolved.push('..');
+    }
+    if (resolved.length === 0)
+        return anchor || '.';
+    return `${anchor}${resolved.join('/')}`;
+}
 export function diagnosticPathWithinRoot(candidate, root) {
-    if (candidate === root)
+    const normalizedCandidate = resolveDotSegments(normalizeDiagnosticPath(candidate) ?? candidate);
+    const normalizedRoot = resolveDotSegments(normalizeDiagnosticPath(root) ?? root);
+    if (normalizedCandidate === normalizedRoot)
         return true;
-    const prefix = root.endsWith('/') ? root : `${root}/`;
-    return candidate.startsWith(prefix);
+    const prefix = normalizedRoot.endsWith('/') ? normalizedRoot : `${normalizedRoot}/`;
+    return normalizedCandidate.startsWith(prefix);
 }

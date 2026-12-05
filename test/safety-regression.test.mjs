@@ -109,6 +109,18 @@ test('diagnostic path normalization keeps POSIX case and scopes Windows roots sa
   assert.equal(diagnosticPathWithinRoot('/Project/a', '/project'), false);
 });
 
+test('diagnostic containment resolves dot segments before the prefix check', () => {
+  assert.equal(diagnosticPathWithinRoot('c:/proj/sub/../../evil.dll', 'c:/proj'), false);
+  assert.equal(diagnosticPathWithinRoot('c:/proj/sub/../inner.dll', 'c:/proj'), true);
+  assert.equal(diagnosticPathWithinRoot('C:\\proj\\sub\\..\\..\\evil.dll', 'c:/proj'), false);
+  assert.equal(diagnosticPathWithinRoot('/project/sub/../../evil.dll', '/project'), false);
+  assert.equal(diagnosticPathWithinRoot('/project/a/./b.cpp', '/project'), true);
+  assert.equal(diagnosticPathWithinRoot('/project/', '/project'), true);
+  assert.equal(diagnosticPathWithinRoot('//server/share/a/b.txt', '//server/share'), true);
+  assert.equal(diagnosticPathWithinRoot('//server/share/../../etc/passwd', '//server/share'), false);
+  assert.equal(diagnosticPathWithinRoot('/project', '/project'), true);
+});
+
 test('operation context nests deadlines and isolates async execution', async () => {
   assert.equal(currentDapOperationContext(), undefined);
   let parentId;
