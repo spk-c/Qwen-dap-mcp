@@ -14,9 +14,10 @@ type RunToStopOptions = {
     timeoutMs?: number;
     snapshot?: RuntimeSnapshotOptions;
 };
-function createOutcomeWait(session: GuardedDapSession, timeoutMs: number) {
+function createOutcomeWait(session: GuardedDapSession) {
     let active = true;
     let resolvePromise!: (value: DapOutcomeEvent | undefined) => void;
+    let rejectPromise!: (reason: unknown) => void;
     let handler!: (event: DapOutcomeEvent) => void;
     let onAdapterExit!: (detail: unknown) => void;
     let onAdapterError!: (error: unknown) => void;
@@ -32,6 +33,7 @@ function createOutcomeWait(session: GuardedDapSession, timeoutMs: number) {
     };
     const promise = new Promise<DapOutcomeEvent | undefined>((resolve, reject) => {
         resolvePromise = resolve;
+        rejectPromise = reject;
         handler = (event) => {
             if (!OUTCOME_EVENTS.has(event.event))
                 return;
@@ -46,16 +48,22 @@ function createOutcomeWait(session: GuardedDapSession, timeoutMs: number) {
             cleanup();
             reject(error instanceof Error ? error : new DapError('DAP adapter failed while waiting for stopped/exited/terminated.'));
         };
-        timer = setTimeout(() => {
-            cleanup();
-            reject(new DapTimeoutError('DAP stopped/exited/terminated event', timeoutMs));
-        }, timeoutMs);
         session.connection.on('event', handler);
         session.connection.on('adapterExit', onAdapterExit);
         session.connection.on('adapterError', onAdapterError);
     });
     return {
         promise,
+        // The countdown starts only once launch/attach succeeded, so a slow start
+        // is not reported as a missing stopped/exited/terminated event.
+        armTimer: (outcomeTimeoutMs: number) => {
+            if (!active || timer !== undefined)
+                return;
+            timer = setTimeout(() => {
+                cleanup();
+                rejectPromise(new DapTimeoutError('DAP stopped/exited/terminated event', outcomeTimeoutMs));
+            }, outcomeTimeoutMs);
+        },
         cancel: () => {
             if (!active)
                 return;
@@ -74,10 +82,9 @@ export async function runToStop(session: GuardedDapSession, options: RunToStopOp
         }
         // Arm the event listener before launch/attach so an immediate stop or fast
         // process exit cannot race past the composite tool between DAP requests.
-        const outcomeWait = createOutcomeWait(session, timeoutMs);
-        // launch/attach may itself take longer than the outcome timer. Observe a
-        // possible early rejection immediately so Node never reports it as an
-        // unhandled rejection; the original promise is still awaited below.
+        const outcomeWait = createOutcomeWait(session);
+        // Observe a possible early rejection immediately so Node never reports it
+        // as an unhandled rejection; the original promise is still awaited below.
         void outcomeWait.promise.catch(() => undefined);
         let requestResult;
         try {
@@ -92,6 +99,7 @@ export async function runToStop(session: GuardedDapSession, options: RunToStopOp
             await outcomeWait.promise.catch(() => undefined);
             throw error;
         }
+        outcomeWait.armTimer(timeoutMs);
         const event = await outcomeWait.promise;
         if (!event) {
             throw new DapError('The run-to-stop event wait was cancelled unexpectedly.');
