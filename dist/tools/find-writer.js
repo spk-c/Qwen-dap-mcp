@@ -239,12 +239,23 @@ export async function findWriter(session, options) {
             throw error;
         }
         let after;
-        if (outcome.event === 'stopped') {
-            const stopped = outcome.body;
-            const stoppedThreadId = stopped?.threadId ?? selectedThreadId;
-            after = await session.runtimeSnapshot({ ...snapshotOptions, threadId: stoppedThreadId });
+        let cleanupWarning;
+        try {
+            if (outcome.event === 'stopped') {
+                const stopped = outcome.body;
+                const stoppedThreadId = stopped?.threadId ?? selectedThreadId;
+                after = await session.runtimeSnapshot({ ...snapshotOptions, threadId: stoppedThreadId });
+            }
         }
-        const cleanupWarning = await watch.cleanup(after?.frame.id ?? frameId);
+        catch (error) {
+            // A failed writer-stop snapshot must still remove the temporary watch.
+            cleanupWarning = await watch.cleanup(frameId);
+            if (cleanupWarning) {
+                throw new DapError(`${error instanceof Error ? error.message : String(error)}; additionally failed to remove the temporary writer watch: ${cleanupWarning}`);
+            }
+            throw error;
+        }
+        cleanupWarning = await watch.cleanup(after?.frame.id ?? frameId);
         const hitConfirmed = outcome.event === 'stopped' && isDataBreakpointStop(outcome.body);
         return {
             query: {

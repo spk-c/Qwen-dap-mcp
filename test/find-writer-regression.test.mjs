@@ -67,3 +67,10 @@ test('a confirmed writer stop restores preexisting data breakpoints', async () =
   assert.equal(result.cleanupWarning, undefined);
   assert.deepEqual(session.tests.active, PRIOR_BREAKPOINTS);
 });
+
+test('a failed post-stop snapshot still removes the temporary writer watch', async () => {
+  const session = mockSession({ failAfterSnapshot: true });
+  await assert.rejects(() => findWriter(session, { name: 'count', timeoutMs: 5000 }), /snapshot exploded/);
+  assert.equal(session.tests.snapshotCount, 2);
+  assert.deepEqual(session.tests.active, PRIOR_BREAKPOINTS);
+});
