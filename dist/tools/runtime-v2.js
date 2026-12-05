@@ -17,7 +17,7 @@ import { analyzeAbiArguments, buildCrashReport, detectMemoryHazards, parseSaniti
 import { debugAdapterDoctorOutputSchema, debugAdaptiveEvidenceOutputSchema, debugCppObjectOutputSchema, debugCrashFamiliesOutputSchema, debugDumpBatchOutputSchema, debugEvidenceBundleOutputSchema, debugLifetimeTraceOutputSchema, debugSymbolDoctorOutputSchema, debugThreadTimelineOutputSchema, debugTimeTravelOutputSchema, structuredResult, } from './agent-output.js';
 import { openDump } from './register-dump-tools.js';
 import { findObservedValue, traceValue } from './value-tracing.js';
-import { DEBUG_SESSION_CONTROL_ANNOTATIONS, LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
+import { DEBUG_SESSION_CONTROL_ANNOTATIONS, LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
 const RR_REPLAY_BY_CONNECTION = new WeakMap();
 function replayManagerFor(session) {
     const key = session.connection;
@@ -206,86 +206,88 @@ export function registerRuntimeV2Tools(server, session) {
         }),
     }, async (args) => {
         try {
-            if (args.action === 'doctor')
-                return structuredResult({ action: 'doctor', rr: discoverRr({ ...(args.rrPath ? { explicitPath: args.rrPath } : {}) }), security: securityProfileSnapshot() });
-            if (args.action === 'record') {
-                if (!args.program)
-                    throw new DapError('debug_time_travel action=record requires program.');
-                return structuredResult({ action: 'record', ...recordWithRr({ program: args.program, args: args.args, cwd: args.cwd, env: args.env, traceDir: args.traceDir, timeoutMs: args.timeoutMs, rrPath: args.rrPath }) });
-            }
-            if (args.action === 'replay-plan') {
-                if (!args.traceDir)
-                    throw new DapError('debug_time_travel action=replay-plan requires traceDir.');
-                return structuredResult({
-                    action: 'replay-plan',
-                    ...buildRrReplayPlan({
+            return await session.runExclusiveLifecycle('time travel', async () => {
+                if (args.action === 'doctor')
+                    return structuredResult({ action: 'doctor', rr: discoverRr({ ...(args.rrPath ? { explicitPath: args.rrPath } : {}) }), security: securityProfileSnapshot() });
+                if (args.action === 'record') {
+                    if (!args.program)
+                        throw new DapError('debug_time_travel action=record requires program.');
+                    return structuredResult({ action: 'record', ...recordWithRr({ program: args.program, args: args.args, cwd: args.cwd, env: args.env, traceDir: args.traceDir, timeoutMs: args.timeoutMs, rrPath: args.rrPath }) });
+                }
+                if (args.action === 'replay-plan') {
+                    if (!args.traceDir)
+                        throw new DapError('debug_time_travel action=replay-plan requires traceDir.');
+                    return structuredResult({
+                        action: 'replay-plan',
+                        ...buildRrReplayPlan({
+                            traceDir: args.traceDir,
+                            port: args.port,
+                            ...(args.rrPath ? { rrPath: args.rrPath } : {}),
+                        }),
+                    });
+                }
+                const replay = replayManagerFor(session);
+                if (args.action === 'replay-status') {
+                    return structuredResult({ action: 'replay-status', replay: replay.status(), status: session.snapshot() });
+                }
+                if (args.action === 'replay-stop') {
+                    if (args.disconnectDebugger && session.snapshot().adapterRunning && session.snapshot().adapterId === 'gdb') {
+                        await session.disconnect(false);
+                    }
+                    return structuredResult({ action: 'replay-stop', replay: await replay.stop(), status: session.snapshot() });
+                }
+                if (args.action === 'replay-start') {
+                    if (!args.traceDir)
+                        throw new DapError('debug_time_travel action=replay-start requires traceDir.');
+                    const replayStatus = await replay.start({
                         traceDir: args.traceDir,
                         port: args.port,
                         ...(args.rrPath ? { rrPath: args.rrPath } : {}),
-                    }),
-                });
-            }
-            const replay = replayManagerFor(session);
-            if (args.action === 'replay-status') {
-                return structuredResult({ action: 'replay-status', replay: replay.status(), status: session.snapshot() });
-            }
-            if (args.action === 'replay-stop') {
-                if (args.disconnectDebugger && session.snapshot().adapterRunning && session.snapshot().adapterId === 'gdb') {
-                    await session.disconnect(false);
-                }
-                return structuredResult({ action: 'replay-stop', replay: await replay.stop(), status: session.snapshot() });
-            }
-            if (args.action === 'replay-start') {
-                if (!args.traceDir)
-                    throw new DapError('debug_time_travel action=replay-start requires traceDir.');
-                const replayStatus = await replay.start({
-                    traceDir: args.traceDir,
-                    port: args.port,
-                    ...(args.rrPath ? { rrPath: args.rrPath } : {}),
-                    readyTimeoutMs: Math.min(args.requestTimeoutMs, 15_000),
-                });
-                if (!args.attachReplay) {
-                    return structuredResult({ action: 'replay-start', replay: replayStatus, attached: false, status: session.snapshot() });
-                }
-                try {
-                    const adapter = discoverGdbDap({
-                        ...(args.gdbAdapterPath ? { explicitPath: args.gdbAdapterPath } : {}),
+                        readyTimeoutMs: Math.min(args.requestTimeoutMs, 15_000),
                     });
-                    const capabilities = await session.start({
-                        command: adapter.command,
-                        args: adapter.args,
-                        adapterId: 'gdb',
-                        requestTimeoutMs: args.requestTimeoutMs,
-                    });
-                    const attach = await session.attach(buildGdbDapRemoteAttachConfiguration({
-                        host: '127.0.0.1',
-                        port: args.port,
-                        ...(args.program ? { program: args.program } : {}),
-                    }));
-                    return structuredResult({
-                        action: 'replay-start',
-                        replay: replay.status(),
-                        attached: true,
-                        adapter,
-                        capabilities,
-                        attach,
-                        status: session.snapshot(),
-                    });
+                    if (!args.attachReplay) {
+                        return structuredResult({ action: 'replay-start', replay: replayStatus, attached: false, status: session.snapshot() });
+                    }
+                    try {
+                        const adapter = discoverGdbDap({
+                            ...(args.gdbAdapterPath ? { explicitPath: args.gdbAdapterPath } : {}),
+                        });
+                        const capabilities = await session.start({
+                            command: adapter.command,
+                            args: adapter.args,
+                            adapterId: 'gdb',
+                            requestTimeoutMs: args.requestTimeoutMs,
+                        });
+                        const attach = await session.attach(buildGdbDapRemoteAttachConfiguration({
+                            host: '127.0.0.1',
+                            port: args.port,
+                            ...(args.program ? { program: args.program } : {}),
+                        }));
+                        return structuredResult({
+                            action: 'replay-start',
+                            replay: replay.status(),
+                            attached: true,
+                            adapter,
+                            capabilities,
+                            attach,
+                            status: session.snapshot(),
+                        });
+                    }
+                    catch (error) {
+                        await replay.stop();
+                        await session.reset().catch(() => undefined);
+                        throw error;
+                    }
                 }
-                catch (error) {
-                    await replay.stop();
-                    await session.reset().catch(() => undefined);
-                    throw error;
-                }
-            }
-            if (!args.threadId)
-                throw new DapError('debug_time_travel action=reverse requires threadId.');
-            if (session.isPostmortem())
-                throw new DapError('Reverse execution requires a live record/replay-capable target.');
-            const result = args.reverseAction === 'stepBack'
-                ? await session.stepBack(args.threadId, true, Math.min(args.timeoutMs, 120000))
-                : await session.reverseContinue(args.threadId, true, Math.min(args.timeoutMs, 120000));
-            return structuredResult({ action: 'reverse', reverseAction: args.reverseAction, result, status: session.snapshot() });
+                if (!args.threadId)
+                    throw new DapError('debug_time_travel action=reverse requires threadId.');
+                if (session.isPostmortem())
+                    throw new DapError('Reverse execution requires a live record/replay-capable target.');
+                const result = args.reverseAction === 'stepBack'
+                    ? await session.stepBack(args.threadId, true, Math.min(args.timeoutMs, 120000))
+                    : await session.reverseContinue(args.threadId, true, Math.min(args.timeoutMs, 120000));
+                return structuredResult({ action: 'reverse', reverseAction: args.reverseAction, result, status: session.snapshot() });
+            });
         }
         catch (error) {
             return errorResult(error);
@@ -395,7 +397,7 @@ export function registerRuntimeV2Tools(server, session) {
     server.registerTool('debug_dump_batch', {
         title: 'Analyze Crash Dump Batch',
         description: 'Open a bounded set of native dump/core files from one local directory through the existing hardened postmortem adapter flow, generate runtime reports for each, and cluster them with v2 crash families. Use it for recurring crash fleets and support bundles. Do not use it on untrusted enormous directories or assume one family fingerprint proves one root cause.',
-        annotations: READ_ONLY_LOCAL_TOOL_ANNOTATIONS,
+        annotations: SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS,
         outputSchema: debugDumpBatchOutputSchema,
         inputSchema: z.object({
             directory: z.string().min(1).describe('Local directory containing native dump/core files.'),

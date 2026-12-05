@@ -434,12 +434,14 @@ export function registerAdvancedRuntimeTools(server: McpServer, session: Guarded
         }),
     }, async ({ action, threadId, waitForStop, timeoutMs }: { action: 'reverseContinue' | 'stepBack'; threadId: number; waitForStop: boolean; timeoutMs: number }) => {
         try {
-            if (session.isPostmortem())
-                throw new Error('debug_reverse_execution requires a live record/replay-capable target.');
-            const result = action === 'stepBack'
-                ? await session.stepBack(threadId, waitForStop, timeoutMs)
-                : await session.reverseContinue(threadId, waitForStop, timeoutMs);
-            return structuredResult({ action, result, status: session.snapshot() });
+            return await session.runExclusiveLifecycle('reverse execution', async () => {
+                if (session.isPostmortem())
+                    throw new Error('debug_reverse_execution requires a live record/replay-capable target.');
+                const result = action === 'stepBack'
+                    ? await session.stepBack(threadId, waitForStop, timeoutMs)
+                    : await session.reverseContinue(threadId, waitForStop, timeoutMs);
+                return structuredResult({ action, result, status: session.snapshot() });
+            });
         }
         catch (error) {
             return errorResult(error);
