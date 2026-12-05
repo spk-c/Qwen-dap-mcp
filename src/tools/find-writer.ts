@@ -130,6 +130,10 @@ function createResumeWait(session: GuardedDapSession, timeoutMs: number) {
 }
 async function continueToOutcome(session: GuardedDapSession, threadId: number, timeoutMs: number): Promise<ResumeOutcome> {
     const waiter = createResumeWait(session, timeoutMs);
+    // continueExecution can outlive the outcome timer; observe a possible early
+    // rejection right away so Node never reports it as an unhandled rejection
+    // (same pattern as run-to-stop.ts). The promise is still awaited below.
+    void waiter.promise.catch(() => undefined);
     try {
         await session.continueExecution(threadId, false, timeoutMs);
         return await waiter.promise;
