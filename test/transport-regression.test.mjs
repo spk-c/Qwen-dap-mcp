@@ -71,3 +71,33 @@ test('stderr snapshot is bounded per line', () => {
   for (let i=0;i<200;i++) connection.captureStderr('b'.repeat(9000));
   assert.equal(connection.recentStderr.length,100);
 });
+
+test('a throwing reverse request listener does not retire the transport', () => {
+  const connection = new DapConnection();
+  const sent = [];
+  connection.child = {exitCode:null,signalCode:null,stdin:{writableNeedDrain:false,write:msg=>sent.push(msg)}};
+  const errors = [];
+  connection.on('adapterError', (error) => errors.push(error));
+  connection.on('protocolError', (error) => errors.push(error));
+  connection.on('reverseRequest', () => { throw new Error('listener exploded'); });
+  assert.doesNotThrow(() => connection.onStdout(frame({seq:1,type:'request',command:'stepIn',arguments:{threadId:1}})));
+  assert.equal(errors.length, 0);
+  assert.equal(connection.reverseRequestHistory.length, 1);
+  const [, body] = sent[0].toString('utf8').split('\r\n\r\n');
+  const response = JSON.parse(body);
+  assert.equal(response.request_seq, 1);
+  assert.equal(response.command, 'stepIn');
+  assert.equal(response.success, false);
+  assert.match(response.message, /not supported/);
+});
+
+test('a failing reverse response write does not retire the transport', () => {
+  const connection = new DapConnection();
+  connection.child = {exitCode:null,signalCode:null,stdin:{writableNeedDrain:false,write:()=>{throw new Error('socket closed');}}};
+  const errors = [];
+  connection.on('adapterError', (error) => errors.push(error));
+  connection.on('protocolError', (error) => errors.push(error));
+  assert.doesNotThrow(() => connection.onStdout(frame({seq:1,type:'request',command:'stepIn',arguments:{}})));
+  assert.equal(errors.length, 0);
+  assert.equal(connection.buffer.length, 0);
+});

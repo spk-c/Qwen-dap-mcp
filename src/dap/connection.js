@@ -488,8 +488,21 @@ export class DapConnection extends EventEmitter {
             if (this.reverseRequestHistory.length > 50) {
                 this.reverseRequestHistory.splice(0, this.reverseRequestHistory.length - 50);
             }
-            this.emit('reverseRequest', request);
-            this.sendUnsupportedReverseRequest(request);
+            // A broken reverse request must not retire the whole transport: a
+            // throwing listener or a failing response write is logged, and the
+            // connection keeps serving the remaining adapter messages.
+            try {
+                this.emit('reverseRequest', request);
+            }
+            catch (error) {
+                logger.warn('DAP reverse request listener failed', { command: request.command, error });
+            }
+            try {
+                this.sendUnsupportedReverseRequest(request);
+            }
+            catch (error) {
+                logger.warn('Failed to send the unsupported reverse request response', { command: request.command, error });
+            }
         }
     }
     sendUnsupportedReverseRequest(request) {
