@@ -23,6 +23,11 @@ else {
     const handle = serveStdio(createServer, {
         onerror(error) {
             logger.error('MCP stdio server error', { error });
+            // A stdio transport error leaves the server unable to answer requests,
+            // so the process must not linger as a silent dead server for the host.
+            // The deferred exit lets the buffered stderr record flush first.
+            process.exitCode = 1;
+            setImmediate(() => process.exit(1));
         },
     });
     let closing = false;
