@@ -85,6 +85,7 @@ async function captureTimeline(session, options) {
     return session.runExclusiveLifecycle('thread timeline', async () => {
         const observations = [];
         let stopReason = 'sample-budget';
+        let pauseFailure;
         for (let sample = 1; sample <= options.samples; sample += 1) {
             const threads = (await session.threads()).slice(0, options.maxThreads);
             for (const thread of threads) {
@@ -114,10 +115,13 @@ async function captureTimeline(session, options) {
                 stopReason = 'no-threads';
                 break;
             }
-            const eventCountBeforeResume = session.snapshot().recentEvents.length;
+            // Diff by absolute event seq instead of snapshot array index:
+            // snapshot().recentEvents is capped at 25, so once the history is
+            // full a length-based slice always returns [].
+            const lastEventSeq = session.connection.recentEvents.at(-1)?.seq ?? 0;
             await session.continueExecution(resumeThread.id, false, Math.max(5000, options.intervalMs * 4));
             await new Promise((resolve) => setTimeout(resolve, options.intervalMs));
-            const eventsAfterResume = session.snapshot().recentEvents.slice(eventCountBeforeResume);
+            const eventsAfterResume = session.connection.recentEvents.filter((record) => record.seq > lastEventSeq);
             const terminal = [...eventsAfterResume].reverse().find((record) => {
                 const event = record.event;
                 return event === 'exited' || event === 'terminated';
@@ -134,7 +138,7 @@ async function captureTimeline(session, options) {
                 await session.pause(resumeThread.id, true, Math.max(5000, options.intervalMs * 4));
             }
             catch (error) {
-                const recent = session.snapshot().recentEvents.slice(eventCountBeforeResume);
+                const recent = session.connection.recentEvents.filter((record) => record.seq > lastEventSeq);
                 const lateTerminal = [...recent].reverse().find((record) => {
                     const event = record.event;
                     return event === 'exited' || event === 'terminated';
@@ -147,7 +151,12 @@ async function captureTimeline(session, options) {
                     stopReason = 'target-terminated';
                     break;
                 }
-                throw error;
+                // A pause failure ends the sampling loop, but the observations
+                // collected so far stay valid evidence; report the failure
+                // instead of discarding the whole timeline.
+                stopReason = 'pause-failed';
+                pauseFailure = error instanceof Error ? error.message : String(error);
+                break;
             }
         }
         const lockGraph = buildLockOwnerGraph(observations);
@@ -168,6 +177,7 @@ async function captureTimeline(session, options) {
             progression,
             lockGraph,
             stopReason,
+            ...(pauseFailure === undefined ? {} : { pauseFailure }),
             completeSampleBudget: stopReason === 'sample-budget',
             status: session.snapshot(),
         };

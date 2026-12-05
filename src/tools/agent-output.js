@@ -363,7 +363,8 @@ export const debugThreadTimelineOutputSchema = z.object({
         evidenceKind: z.string(),
         limitations: z.array(z.string()),
     }).catchall(z.unknown()),
-    stopReason: z.enum(['sample-budget', 'target-exited', 'target-terminated', 'no-threads']),
+    stopReason: z.enum(['sample-budget', 'target-exited', 'target-terminated', 'no-threads', 'pause-failed']),
+    pauseFailure: z.string().optional(),
     completeSampleBudget: z.boolean(),
     status: sessionStatusOutputSchema,
 }).catchall(z.unknown());

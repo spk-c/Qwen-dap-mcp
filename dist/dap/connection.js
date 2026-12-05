@@ -40,6 +40,9 @@ export class DapConnection extends EventEmitter {
     child;
     buffer = Buffer.alloc(0);
     nextSeq = 1;
+    // Monotonic across adapter restarts so event-history diffs stay valid
+    // even after start() clears eventHistory.
+    nextEventSeq = 1;
     transportGeneration = 0;
     pending = new Map();
     eventHistory = [];
@@ -463,6 +466,7 @@ export class DapConnection extends EventEmitter {
                 throw new DapError('Invalid DAP event envelope.');
             const event = message;
             const record = {
+                seq: this.nextEventSeq++,
                 receivedAt: new Date().toISOString(),
                 event: event.event,
                 ...(event.body === undefined ? {} : { body: event.body }),
