@@ -88,8 +88,8 @@ export class ManagedRrReplay {
             }
             if (this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line)))
                 break;
-            if (Date.now() - started >= 750)
-                break;
+            // The readiness wait is bounded solely by readyTimeoutMs so a slow
+            // adapter is not reported ready before it can actually listen.
             await delay(100);
         }
         return this.status();
