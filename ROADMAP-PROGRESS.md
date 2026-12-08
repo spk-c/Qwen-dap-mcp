@@ -936,10 +936,32 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   - *CI:* Neuer Job `native-linux-rr` in `native-debug.yml` (ubuntu-24.04, `apt install gdb rr g++` — rr 5.7.0 in noble/universe verifiziert via packages.ubuntu.com); Doku-Abschnitt `rr` in `docs/adapter-capabilities.md` auf die tatsächliche Abdeckung korrigiert.
   - *Lokaler Skip-Beleg (win32):* ohne Env → 3/3 skip; mit `RUN_RR_TESTS=1` → 2/3 skip (dokumentierter Linux-only-Grund) + 1 pass (Skip-Grund-Test). Der echte rr-Lauf ist CI-Beleg (kein Linux-Runner auf dieser Maschine; Kali-VM nicht erreichbar).
 - **Betroffene Dateien:** neu `integration/rr-native.mjs`, `.github/workflows/native-debug.yml` (Job `native-linux-rr`), `docs/adapter-capabilities.md` (rr-Abschnitt korrigiert), `roadmap.md`
-- **Commit:** siehe Git-Log (`test(integration): add native rr record/replay E2E with documented skip`)
+- **Commit:** `8ad8d2b` `test(integration): add native rr record/replay E2E with documented skip`
 - **Testkommando/Ergebnis:** `node --test integration/rr-native.mjs` → Skip-Pfade wie oben (0 fail); `npm run check` → **393 Tests, 383 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 43 Links OK; check:package v0.19.4, 52 Module; CI-RUNS wie oben (alle `success`, `gh run list`/`gh run view`-Belege).
 - **Exit-Code:** 0
 - **Plattform:** win32 (Lokal); Linux/macOS-Nachweise über reale GitHub-Runner
 - **Offene Risiken:** Der neue `native-linux-rr`-Job ist beim ersten Branch-Push CI-seitig zu verifizieren (perf_event_open auf GitHub-Runnern ist für rr dokumentiert supportive; Ubuntu-24.04-Paket rr 5.7.0 bestätigt). Reverse-Execution-Vertiefung unter rr (stepBack) bleibt beim GDB-Capability-Gate verankert, nicht separat als rr-E2E getestet.
+
+---
+
+### P3.10 — Remote Debugging / Postmortem
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** `integration/remote-gdb.mjs`, `postmortem.mjs`, `windows-minidump.mjs`: eigene Loopback-Fixtures, Allowlist fail-closed, Disconnect räumt auf, Postmortem verbietet live-mutating operations. Kein externer unautorisierter Host. DoD: positive/negative E2E und klare Capabilities.
+- **Befund:** Alle vier DoD-Anforderungen sind bereits implementiert und verankert — keine Source-Änderung nötig; diese Aufgabe ist reine Verifikation mit frischem CI-Beleg.
+- **Positive E2E (reale Runner):**
+  - `remote-debug.yml` Job `loopback-gdbserver` (ubuntu-24.04, echter gdb + gdbserver, ausschließlich eigene kompilierte Fixture): Run 47617568624 (2026-12-06, sha `4610108`) → **success**. `integration/remote-gdb.mjs`: Loopback-Attach, Breakpoint (`debug_probe`), Stack-Verifikation, Cleanup.
+  - `postmortem.yml` (Run 47617568643): `core-linux (gdb)` ✓, `core-linux (lldb-dap)` ✓, `current-gdb-core` ✓, `fedora-gdb18-core` ✓ — echter `generate-core-file`-Core, Inspect-Only-Policy, `crash_marker` im Stack, GDB-18.1-Gate.
+  - `windows-minidump.yml` (Run 47617568654) ✓ + lokaler Minidump-Lauf aus P3.08 (1/1 pass).
+- **Negative E2E:** `remote-gdb.mjs` Policy-Test (läuft im selben CI-Job): `203.0.113.10` → `/not allowed/`, Port 65536 → `/port/`, target+host gleichzeitig → `/either target or host/`. Postmortem-Negativfälle: `postmortem.mjs` lehnt `continueExecution`/`step` mit `/postmortem/` ab; `windows-minidump.mjs` lehnt Live-Operationen im readOnly-Target ab; GDB < 18 wird vor dem Spawn mit `/GDB 18\+/` abgewiesen (kein Prozess-Start).
+- **Allowlist fail-closed (Unit-Belege):** `policy-matrix.test.mjs:178-184` (P1.09: exakte Hosts, nie Suffixe — `evil-debug.internal`/`sub.debug.internal`/`debug.internal.evil` abgelehnt), `safety-regression.test.mjs:12-44` (normalize/loopback/assert/build/parse inkl..Inject-Fälle und Port-Grenzen), `adapter-config-regression.test.mjs:122-130,167` (GDB- und LLDB-Remote-Endpoints), `hol-guard-security-regression.test.mjs:25` (Env-Allowlist). Default ist Loopback-only; kein externer unautorisierter Host in irgendeinem Test oder CI-Job.
+- **Disconnect räumt auf:** `remote-gdb.mjs`-Finale (`disconnect(true)`, gdbserver-Stop mit SIGKILL-Fallback, `pending=0`, `isRunning=false`); `native-debug.mjs`/`rr-native.mjs` mit denselben Finalen; P2.07 verankert Detach-vs-Terminate-Weitergabe (`2444e34`).
+- **Klare Capabilities:** P2.08-Matrix (`docs/adapter-capabilities.md` + `adapter-capabilities-regression.test.mjs` 4 Tests: Gate-Fehler, readMemory-Positivkontrolle, configurationDone-Fallback, Snapshot-Skips); Postmortem-Evidenz exponiert `mode='postmortem'`, `readOnlyTarget=true`, `isPostmortem()`.
+- **Betroffene Dateien:** `ROADMAP-PROGRESS.md`, `roadmap.md` (keine Code-/Teständerung)
+- **Commit:** siehe Git-Log (`docs(roadmap): journal the P3.10 remote/postmortem verification`)
+- **Testkommando/Ergebnis:** CI-Runs wie oben (`gh run view`-Belege, alle `success`); `npm run check` → **393 Tests, 383 pass, 0 fail, 10 skip**, Exit 0 (frischer Gate-Lauf in P3.09, keine Code-Änderung seither außer Doku).
+- **Exit-Code:** 0
+- **Plattform:** win32 (Lokal); Remote-/Postmortem-Nachweise über reale GitHub-Runner
+- **Offene Risiken:** LLDB-Remote-Verhalten variiert nach LLVM-Version (dokumentiert in `docs/lldb-dap.md`; Unit-Beleg für den validierten Host/Port-Builder, kein LLDB-Remote-E2E in CI — bewusst, da runnerseitig nicht stabil reproduzierbar). GDB-Remote-E2E deckt nur gdbserver-Loopback ab; echte Netzwerk-Hosts bleiben manuell.
 
 ---
