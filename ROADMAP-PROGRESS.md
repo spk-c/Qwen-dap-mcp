@@ -346,3 +346,27 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** MCP-Annotations bleiben bewusst nur Hints (keine Autorisierungs-Ebene) — durch Test 5 explizit abgesichert; der externe HOL-Guard-Evaluator (Python-Bridge) ist nicht Teil dieser Matrix, sondern durch `hol-guard-security-regression.test.mjs` abgedeckt.
 
 ---
+
+### P1.10 — DAP-Transport und Abbruch
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (bestätigt):** `src/dap/connection.ts` registrierte in `start()` Fehler-Handler für `stdin` (`error`), den Kindprozess (`error`/`exit`) und `stderr` — aber **keinen `error`-Handler für `stdout`**. Ein Pipe-Fehler auf stdout (z. B. ECONNRESET/EPIPE) wurde zum unbehandelten Stream-`error`-Event und hätte den MCP-Server gecrasht (roter Test: `emit('error')` warf „Unhandled 'error' event"). Zusätzlich ergab die Pipe-Semantik-Probe: ein Kind-seitiges `stdin.destroy()` führt unter Windows zu **keinem** EPIPE beim Parent-Write — Writes werden still verworfen, bis der Prozess exitet (`STDIN-CLOSE` feuert erst nach `EXIT`).
+- **Fixes:**
+  - `connection.ts`: `child.stdout.on('error', …)` ergänzt — `failProtocol(...)` retired den Transport (Puffer leer, Generation++, alle Pending abgewiesen, `adapterError`/`protocolError`, Kind beendet).
+  - `connection.ts`: `child.stdin.on('close', …)` ergänzt — ein unerwartet geschlossener stdin-Pipe bei lebendem Adapter wird einmalig als `adapterError` surface (`rejectAll` + Emit), statt dass jeder weitere Request einzeln in ein Timeout läuft; bei normalem Exit feuert `close` erst nach dem `exit`-Handler und wird über `isCurrentChild()` ignoriert.
+- **Neue Suite:** `test/transport-abort-regression.test.mjs` (16 Tests) deckt die DoD-Punkte ab:
+  - **Genau ein Abschluss pro Request:** Dubletten-Response (erste settled, zweite → `orphanResponse`), späte Response retireder Generation (verworfen, Original-Promise bleibt unsettled — in echten Flows settle't `rejectAll` bei jedem Generation-Bump), Backpressure (`writableNeedDrain` → exakt eine Reject, kein Write), 16-MiB-Outgoing-Limit, Abort während Pending (`cancelled by <label>`, genau ein Settlement), Pre-Abort (kein Write).
+  - **Frames:** UTF-8-Byte-Länge statt UTF-16-Zähler (Char-Zähler-Header → fail-closed), unterminierter Header > 64 KiB → fail-closed; Fragmentierung/Coalescing bereits durch `dap-fuzz.test.mjs` belegt. Der Zweig „maximum buffered payload size" ist für einzelne gültige Frames erreichbarkeitsanalytisch tot (payloadEnd ≤ headerEnd+4+16 MiB completes immer vor der Overflow-Prüfung) — defensive Code, nicht getestet.
+  - **Kein unhandledRejection:** globaler `unhandledRejection`-Sammler über die ganze Suite, am Ende leer.
+  - **Begrenzte Queues:** Event-Historie cap 200 (alle 250 Events live emittiert, älteste 50 verworfen), Reverse-Request-Historie cap 50, stdout-Puffer via Header-/Payload-Limits.
+  - **Prozess-Exit:** natürlicher Exit (Code 3 → Reject `/exit code 3/`), `kill()` (Reject, `adapterExit` genau einmal, `isRunning` false, Folge-Request `/not running/`), Kind mit zerstörtem stdin (Exit-Event räumt auf, kein Hang).
+  - **Pipe-Fehler:** stdout-`error` (direct emit auf echtem Kind) und stdin-`error` (direct emit) — jeweils genau ein `adapterError`, alle Pending abgewiesen.
+  - **Gleichzeitige Sessions:** zwei unabhängige `DapConnection`s mit je echtem Fake-Adapter-Kind, gekreuzte parallele Requests (`threads`/`stackTrace`) ohne Cross-Talk, saubere `stop()`-Cleanup.
+- **Betroffene Dateien:** `src/dap/connection.ts` (+ generierte Spiegel `src/dap/connection.js`, `dist/dap/connection.js`), neu `test/transport-abort-regression.test.mjs`
+- **Commit:** `0ae5c7f` `fix(dap): retire the transport on stdout pipe errors and surface unexpected stdin closes`
+- **Testkommando/Ergebnis:** rote Phase 7/15 fails (stdout-Handler fehlt + testseitige Korrekturen); gezielte Suite danach **16/16 pass** (zwei Läufe, stabil); `npm run check` → **299 Tests, 293 pass, 0 fail, 6 skip**, Exit 0
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Windows pipe-Semantik — Kind-seitig zerstörter stdin wirft keinen Parent-Fehler (still verworfene Writes); der neue stdin-`close`-Handler greift dort erst beim Prozess-Ende, d.h. hängende Requests brauchen ihr Timeout (dokumentiert durch Test „destroys its stdin never hangs"). stdout-`failProtocol` tötet den Adapter bei Pipe-Fehler (bewusst: Transport ist nach stdout-Bruch funktionsunfähig).
+
+---
