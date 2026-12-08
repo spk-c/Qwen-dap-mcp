@@ -132,6 +132,12 @@ export class ManagedRrReplay {
             // silent adapter is not claimed ready before it can actually listen.
             await delay(100);
         }
+        // A pattern that arrived during the final poll interval still counts as
+        // observed: the configured timeout bounds the wait, not the polling
+        // granularity (otherwise a pattern at timeout-epsilon is dropped).
+        if (!this.readyConfirmed && this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line))) {
+            this.readyConfirmed = true;
+        }
         return this.status();
     }
     async stop() {
