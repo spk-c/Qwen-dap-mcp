@@ -1013,3 +1013,38 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** CPU-Messung unterhalb der 1-ms-Auflösung von `process.cpuUsage` bei kleinen Lasten (Wert 0) — nur als „unter Auflösung" dokumentiert, nicht als 0-Cost-Claim. RSS-Spitzen beim large-Load sind GC-getrieben und streuen zwischen Wiederholungen (6.9–29.2 MB Delta); Median 16.27 MB. CI-seitiger Benchmark-Lauf (andere Hosts) steht aus — Vergleich bleibt hostlokal gültig.
 
 ---
+
+### P3.13 — End-to-End Workflow-Benchmark
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Gleiche Crash/Hang/Dump/Compare-Fixtures für cold/warm start, time-to-first-evidence, Gesamtzeit, Toolcalls, Payload-Größe, Abbrüche, Diagnose-/Repro-Erfolgsquote. Reale Adapter von synthetischen trennen; Modell-Latenz von Bridge-Latenz trennen. DoD: maschinenlesbare Messdaten + kompakte Vorher/Nachher-Tabelle.
+- **Änderungen:** Neuer Benchmark `benchmark/workflow-e2e.mjs` — in-process `createServer()` (Toolset `full`, HOL Guard 0), Aufrufe über `server._registeredTools[name].executor` (etabliertes Test-Muster aus `mcp-protocol-regression.test.mjs`). Vier Workflows mit identischen Fixtures:
+  - **crash/hang/compare (synthetisch):** deterministischer `fixtures/fake-dap-adapter.mjs`; crash = `debug_start`→`debug_launch`→`debug_this_crash(mode=current)`, Erfolg = `diagnosis` + nichtleerer Stack; hang = `debug_this_hang(mode=current, observeMs=250)`, Erfolg = `diagnosis` + `evidence`; compare = zwei Sessions (`default`+`cmp`) → `debug_compare_runs`, Erfolg = `diff` vorhanden.
+  - **dump (real):** `debug_this_crash(mode=dump, dumpAdapter=lldb-dap)` mit echtem `integration/bin/synthetic-crash.dmp` + `windows-minidump.exe` + echtem `lldb-dap.exe`; Erfolg = `readOnlyTarget=true` + `crash_marker` im Stack. Skip mit dokumentiertem Grund, wenn Dateien/Adapter fehlen.
+  - **Metriken pro Repeat:** cold = komplette Kette (frischer Server + Adapter-Start + Launch + Workflow + Shutdown), warm = erneuter Evidence-Call in derselben Session; `time_to_first_evidence_ms` = Workflow-Start bis Abschluss des ersten Evidence-Calls; Toolcalls, Payload-Bytes (`structuredContent`/`content`), Fehler + Abbrüche (`/cancel|abort|timeout/i`), Erfolgsquote. Aggregat = Mediane über 3 Repeats + alle Einzelwerte.
+  - **Trennungen (DoD):** synthetische vs. reale Adapter als eigenes Feld (`adapter: synthetic|real`) je Workflow; Modell-Latenz separat — im Prozess kein Modell im Loop, alle Werte sind reine Bridge-Latenz (Client-seitige Modell-Latenz über `authenticated-client-e2e.yml`).
+  - **CLI:** `[--repeats N] [--out report.json] [--baseline report.json] [--fail-on-regression] [--skip-dump]`; Vergleich markiert Regressions >10 % bei `cold_total_ms_median` gesunkenen Erfolgsquoten.
+- **Messdurchlauf (gleicher Host win32, Node v26.12.1, 3 Repeats):** Baseline `c6e4cd5` (main) in isoliertem Worktree (identisches Skript + Dump-Fixtures kopiert, `node_modules` per Junction — gleicher Lockfile-Stand), danach entfernt. RC `0c57f01`.
+- **Vorher/Nachher-Tabelle (Mediane, ms; cold = Gesamtkette, warm = Evidence-Call):**
+
+  | Workflow | Adapter | Erfolg | Baseline cold | RC cold | Ratio | Baseline warm | RC warm |
+  |---|---|---|---|---|---|---|---|
+  | crash | synthetisch | 1.0 / 1.0 | 36.3 | 32.4 | 0.89 | 0.5 | 0.8 |
+  | hang | synthetisch | 1.0 / 1.0 | 41.4 | 35.7 | 0.86 | 0.4 | 0.6 |
+  | compare | synthetisch | 1.0 / 1.0 | 64.1 | 67.2 | 1.05 | 0.5 | 0.7 |
+  | dump | real (lldb-dap) | 1.0 / 1.0 | 186.6 | 193.5 | 1.04 | 198.9 | 198.7 |
+
+  `regressions: []` (Exit 0 bei `--fail-on-regression`); 0 Fehler, 0 Abbrüche in allen 24 Kalt-/Warm-Läufen.
+- **Befunde aus dem Vergleich:**
+  - Time-to-first-evidence ist in allen vier Workflows gleich der Cold-Gesamtzeit — der Evidence-Call ist jeweils letzter Schritt der Kette; die Metrik ist damit honest (erste Evidenz kommt mit Abschluss des Evidence-Calls) und im Report als solcher dokumentiert.
+  - Baseline-Verhalten im Hang-Workflow: Pause-Anfrage mit Fehlermeldung „Timed out waiting for DAP event 'stopped' after **NaN** ms" (NaN-Timeout in der Baseline); RC erkennt den bereits gestoppten Zustand und pausiert nicht (`requested:false`, `priorExecutionState:"stopped"`) — im Benchmark messbar gewordene Verhaltensverbesserung der Branch-Fixes (verankert in den Hang-Regressionstests).
+  - compare (1.05) und dump (1.04) liegen innerhalb der 10-%-Schwelle — nicht als Regressione geflaggt; Crash/Hang-Gewinne (0.89/0.86) sind gemessene Mediane nahe der Prozess-Spawn-Rauschwelle und werden nur als „nicht schlechter, tendenziell schneller" behauptet, nicht als signifikant.
+- **Messdaten (committet, maschinenlesbar):** `benchmark/results/workflow-e2e-baseline-c6e4cd5.json`, `benchmark/results/workflow-e2e-rc-0c57f01.json` (je 3 Repeats × 4 Workflows, Einzelwerte + Vergleichsabschnitt).
+- **Betroffene Dateien:** neu `benchmark/workflow-e2e.mjs`, neu `benchmark/results/workflow-e2e-baseline-c6e4cd5.json`, neu `benchmark/results/workflow-e2e-rc-0c57f01.json`, `.gitignore` (`.qwen/tmp/`), `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`bench(workflow): add end-to-end workflow benchmark with baseline comparison`)
+- **Testkommando/Ergebnis:** `node benchmark/workflow-e2e.mjs --repeats 3 --baseline … --fail-on-regression` → Exit 0, `regressions: []`, Erfolgsquote 1.0 in allen Workflows; `npm run check` → **397 Tests, 387 pass, 0 fail, 10 skip**, Exit 0 (Gate unter P3.11/P3.12 bestätigt; Benchmark ist kein Test-/Src-Pfad).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1 (beide Läufe identischer Host/Node); realer Adapter = LLVM lldb-dap (`C:\Program Files\LLVM\bin\lldb-dap.exe`)
+- **Offene Risiken:** Nur 3 Repeats pro Workflow (Kalt-Läufe starten Adapter-Prozesse; Streuung <10 % beobachtet). `time_to_first_evidence` ist bei diesen Ketten strukturell gleich der Gesamtkzeit — bei längeren Workflows mit früher Evidenz (z. B. Snapshot vor Diagnosis) würde die Metrik differenzieren. CI-seitiger Wiederlauf (andere Hosts) steht aus; der Vergleich ist hostlokal gültig.
+
+---
