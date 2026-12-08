@@ -15,7 +15,7 @@ function errorResult(error: unknown) {
 export function registerSessionTools(server: McpServer, registry: DapSessionRegistry): void {
     server.registerTool('debug_sessions', {
         title: 'Manage Debug Sessions',
-        description: 'Use this tool to list, create, or close isolated DAP sessions before routing other debugger tools with sessionId. Omit sessionId on normal debug tools only when the backward-compatible default session is intended; do not use a global session selector for concurrent work.',
+        description: 'Use this tool to manage isolated DAP sessions before routing other debugger tools with sessionId. Action semantics: "list" is read-only and idempotent; "create" is a non-destructive registry mutation that leaves existing sessions untouched; "close" is destructive because it removes the session and terminates the live debuggee when terminateDebuggee is true. The tool-level annotations stay the conservative union so hosts also guard list and create calls. Omit sessionId on normal debug tools only when the backward-compatible default session is intended; do not use a global session selector for concurrent work.',
         inputSchema: z.object({
             action: z.enum(['list', 'create', 'close']).default('list').describe('Management action: list current sessions, create a new isolated session, or close one session.'),
             sessionId: sessionIdSchema.optional().describe('Requested ID for create, or target ID for close. Omit on create to generate a bounded session-N identifier.'),
