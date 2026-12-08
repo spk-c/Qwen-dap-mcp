@@ -167,6 +167,27 @@ test('F-39: every reverse stepBack is clamped to the aggregate timeout', async (
     assert.ok(stepBackTimeouts.every((timeout) => timeout > 0 && timeout <= 2000), `each step respects the 2000ms aggregate bound, got ${stepBackTimeouts.join(', ')}`);
 });
 
+test('F-39: the reverse walk aborts as a structured error once the aggregate deadline passes', async () => {
+    const stepBackTimeouts = [];
+    const fastSession = mockLifetimeSession(stepBackTimeouts, true);
+    const session = {
+        ...fastSession,
+        async stepBack(threadId, waitForStop, timeoutMs) {
+            stepBackTimeouts.push(timeoutMs);
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            return { reverse: true };
+        },
+    };
+    const tools = new Map();
+    const server = { registerTool(name, meta, handler) { tools.set(name, { meta, handler }); } };
+    registerRuntimeV2Tools(server, session);
+    const result = await tools.get('debug_trace_lifetime').handler({ name: 'ptr', direction: 'reverse', reverseSteps: 3, timeoutMs: 1000 });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /deadline exceeded/i);
+    assert.equal(stepBackTimeouts.length, 1, 'the walk stops at the expired deadline instead of starting another step');
+    assert.ok(stepBackTimeouts[0] > 0 && stepBackTimeouts[0] <= 1000);
+});
+
 // ---------------------------------------------------------------------------
 // F-40 — value tracing must follow the stopped event thread per iteration
 // ---------------------------------------------------------------------------
