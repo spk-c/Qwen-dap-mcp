@@ -895,3 +895,23 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Paid-Workflow (claude/codex mit echten Secrets) nur bei Freigabe lauffähig — Struktur und Runner sind offline verifiziert, der authentifizierte Live-Lauf bleibt ausstehend (deferred, dokumentiert).
 
 ---
+
+### P3.08 — Windows native E2E
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** CodeLLDB und verfügbare LLVM/GDB-Adapter auf Windows mit eigener kompilierter Fixture: Launch, Breakpoints, Crash, Stack, Locals, Exception, Disconnect, Minidump. Sonderpfade (Leerzeichen, Unicode, Drive, UNC sofern verfügbar). DoD: echte Adapter-/Compiler-Versionen, Logs redigiert, Tests getrennt nach pass/fail/skip.
+- **Umgebung (echte Versionen):** lldb-dap LLVM 22.1.8 (`C:\Program Files\LLVM\bin\lldb-dap.exe`, liblldb 22.1.8); MSVC 19.44.35229 x64 (VS 2022 BuildTools, `/Zi /Od /EHsc`); Fixture `integration/fixture/native-debug.cpp` → `integration/bin/native-debug.exe` (gitignored). CodeLLDB und GDB auf dieser Maschine **nicht installiert** → CI-Jobs `native-windows-codelldb` (CodeLLDB v1.12.3, windows-2022) und `native-linux` (gdb/lldb-18) bleiben die CodeLLDB-/GDB-Belege; lokal pass/fail/skip getrennt dokumentiert.
+- **Läufe (alle mit `RUN_NATIVE_DEBUGGER_TESTS=1`, Adapter lldb-dap):**
+  1. *Lokaler Pfad (Drive C:, `integration\bin\native-debug.exe`):* `node --test integration/native-debug.mjs` → **2/2 pass, 0 fail, 0 skip** — Breakpoint am `NATIVE_BREAKPOINT`-Marker, C++-Locals (`value|observed`), Speichereinsung via `readMemory`, sauberer Normal-Exit (exitCode 0), Crash-Test mit frischem `exception`/`signal`-Stop + `crash_marker`-Frame. Disconnect über `withSession`-Finale abgesichert (`isRunning=false`, `pending=0`).
+  2. *Sonderpfad Leerzeichen+Unicode (`%TEMP%\p308\sonder pfad\crash-ünïcode.exe`):* **2/2 pass**.
+  3. *Sonderpfad UNC+Leerzeichen+Unicode (`Z:\p308 test\crash-ünïcode.exe`, Share `\\Nas\nas1`):* **2/2 pass** — UNC lokal verfügbar (Y:/NAS2 separiert, nicht genutzt).
+  4. *Minidump:* `integration/fixture/windows-minidump.cpp` mit MSVC kompiliert, eigenständig generierter Crash-Dump (`MiniDumpWriteDump`, `MiniDumpWithDataSegs`) → `integration/bin/synthetic-crash.dmp`; `integration/windows-minidump.mjs` → **1/1 pass** — postmortem-Modus, `readOnlyTarget=true`, `crash_marker` im Stack, `continue`/`step` werden als postmortem abgelehnt, sauberer Reset.
+- **Teständerung:** `integration/windows-minidump.mjs` adapter-parametrisch (`NATIVE_DAP_DUMP_ADAPTER`, Default `codelldb` — CI-Verhalten unverändert), damit Hosts ohne CodeLLDB denselben echten Dump über den eigenen Adapter prüfen können.
+- **Betroffene Dateien:** `integration/windows-minidump.mjs`, `roadmap.md`
+- **Commit:** `c635dd7` `test(integration): allow the Windows minidump test to run on non-CodeLLDB hosts`
+- **Testkommando/Ergebnis:** siehe Läufe oben (4/4 bzw. 2/2+2/2+2/2+1/1 pass, jeweils 0 fail); `node --check integration/windows-minidump.mjs` OK; `npm run check:package` v0.19.4/52 Module OK; Test-Pfade (`%TEMP%\p308`, `Z:\p308 test`) anschließend entfernt.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** CodeLLDB-spezifisches Verhalten (eigener Dump-Adapter-Pfad `codelldb-dump`, Extension-Discovery) bleibt CI-Beleg (windows-2022-Job); lokal nur lldb-dap verfügbar. GDB-Adapter auf Windows ohne lokalen Beleg (Linux-CI). Logs enthalten nur Pfade/Versionen, keine Secrets.
+
+---
