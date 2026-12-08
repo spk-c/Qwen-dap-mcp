@@ -138,8 +138,14 @@ function recordFixture(recordArgs) {
 
 async function withReplay(recordArgs, verify) {
     const { traceDir, recorded } = recordFixture(recordArgs);
-    assert.ok(recorded.success && existsSync(traceDir) && readdirSync(traceDir).length > 0,
-        `rr record must succeed and produce a non-empty trace directory (exit ${String(recorded.exitStatus)}, signal ${String(recorded.signal)}): ${(recorded.stderr || recorded.stdout || 'no output').slice(-400)}`);
+    // rr propagates the tracee's fatal signal (RecordCommand.cc). A crash
+    // recording is only accepted for this deliberate SIGSEGV fixture, and
+    // must still replay to the crash_marker stack below.
+    const expectedStatus = recordArgs[0] === 'crash'
+        ? recorded.exitStatus === null && recorded.signal === 'SIGSEGV'
+        : recorded.success && recorded.exitStatus === 0;
+    assert.ok(expectedStatus && existsSync(traceDir) && readdirSync(traceDir).length > 0,
+        `rr record must produce the expected status and a non-empty trace directory (exit ${String(recorded.exitStatus)}, signal ${String(recorded.signal)}): ${(recorded.stderr || recorded.stdout || 'no output').slice(-400)}`);
     const port = await availablePort();
     const replay = new ManagedRrReplay();
     const session = new GuardedDapSession({
@@ -199,10 +205,33 @@ test('rr record/replay: breakpoint, stack, locals and clean exit under real rr',
         for (const scope of scopes.filter((s) => s.variablesReference > 0).slice(0, 3))
             vars.push(...await session.variables(scope.variablesReference, 0, 30));
         assert.ok(vars.some((v) => /value|observed/.test(v.name)), 'Inspect C++ fixture variables');
-        const exit = session.connection.waitForEvent('exited', 30_000);
-        void exit.catch(() => undefined);
-        await session.continueExecution(threadId, false);
-        const event = await exit;
+        // rr may stop at the last task's exit with a synthetic SIGKILL to
+        // permit reverse execution. A further forward resume reports exited.
+        // Arm both events before continuing, and cancel the losing waiter.
+        const controller = new AbortController();
+        const terminal = Promise.race([
+            session.connection.waitForEvent('exited', 30_000, undefined, false, controller.signal),
+            session.connection.waitForEvent('stopped', 30_000, undefined, false, controller.signal),
+        ]);
+        void terminal.catch(() => undefined);
+        let event;
+        try {
+            await session.continueExecution(threadId, false);
+            event = await terminal;
+        } finally {
+            controller.abort();
+        }
+        if (event.event === 'stopped') {
+            assert.ok(['exception', 'signal'].includes(event.body?.reason),
+                `Unexpected stop before rr exit: ${JSON.stringify(event.body)}`);
+            const stoppedThread = event.body?.threadId ?? threadId;
+            const siginfo = await session.evaluate('$_siginfo.si_signo');
+            assert.equal(Number(siginfo.result), 9, 'rr end-of-trace stop must be the synthetic SIGKILL');
+            const exit = session.connection.waitForEvent('exited', 30_000);
+            void exit.catch(() => undefined);
+            await session.continueExecution(stoppedThread, false);
+            event = await exit;
+        }
         assert.equal(event.body?.exitCode, 0, 'Normal fixture must exit successfully under replay');
     });
 });

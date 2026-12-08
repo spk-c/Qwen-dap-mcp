@@ -225,13 +225,21 @@ test('P1.10: a natural adapter exit rejects pending requests with the exit code'
   const connection = new DapConnection();
   const exits = [];
   connection.on('adapterExit', (info) => exits.push(info));
-  await connection.start({ command: process.execPath, args: ['-e', 'setTimeout(()=>process.exit(3),80)'] });
-  await assert.rejects(connection.sendRequest('threads', {}, 5000), /exit code 3/);
-  assert.equal(connection.pending.size, 0);
-  assert.equal(connection.isRunning, false);
-  assert.equal(exits.length, 1);
-  assert.equal(exits[0].code, 3);
-  await assert.rejects(connection.sendRequest('threads', {}), /not running/);
+  // Exit only after the parent sends a request: the test must exercise a
+  // pending request, not race the platform-specific spawn-confirm window.
+  try {
+    await connection.start({ command: process.execPath, args: ['-e', "process.stdin.once('data',()=>process.exit(3));process.stdin.resume()"] });
+    const request = connection.sendRequest('threads', {}, 5000);
+    assert.equal(connection.pending.size, 1);
+    await assert.rejects(request, /exit code 3/);
+    assert.equal(connection.pending.size, 0);
+    assert.equal(connection.isRunning, false);
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].code, 3);
+    await assert.rejects(connection.sendRequest('threads', {}), /not running/);
+  } finally {
+    await connection.stop();
+  }
 });
 
 test('P1.10: killing the adapter rejects pending requests and retires the transport', { timeout: 15000 }, async () => {
