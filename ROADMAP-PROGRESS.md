@@ -370,3 +370,29 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Windows pipe-Semantik — Kind-seitig zerstörter stdin wirft keinen Parent-Fehler (still verworfene Writes); der neue stdin-`close`-Handler greift dort erst beim Prozess-Ende, d.h. hängende Requests brauchen ihr Timeout (dokumentiert durch Test „destroys its stdin never hangs"). stdout-`failProtocol` tötet den Adapter bei Pipe-Fehler (bewusst: Transport ist nach stdout-Bruch funktionsunfähig).
 
 ---
+
+### P1.11 — F-23/F-32/F-34 Ressourcen-/Timeout-Verträge
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (bestätigt):**
+  - **F-23:** `server.close` umhüllte `sessions.closeAll(false)`, las die `Promise.allSettled`-Ergebnisse aber nie — ein fehlschlagender Session-Teardown wurde still verschluckt; der MCP-Host sah „clean exit" trotz unvollständigtem Teardown.
+  - **F-32:** `DapSession.start` wies `options.requestTimeoutMs ?? 15_000` ohne Bound-Validierung zu. Alle Tool-Schemas validieren `1000..120000`, direkte API-Aufrufer konnten die Shared-Kontrakt-Grenze jedoch umgehen (`0`, negativ, `NaN`, `1.5`, extrem groß).
+  - **F-34:** `rr.ts probeVersion` bildete den Reason-Fallback mit `??` — ein leerer stderr-String (`''`) ist nicht nullish und erzeugte so eine nachgestellte leere Reason („…: "); `maxBuffer` war 64 KiB (gdb-dap-Version-Probe: 128 KiB); `rr-replay.ts stop()` wartete nach SIGKILL nur ein festes `delay(50)` statt auf das tatsächliche Prozess-Exit-Event.
+- **Fixes:**
+  - `session-registry.ts`: neuer Typ `DapSessionCloseAllResult` (`{sessionId, ok:true} | {sessionId, ok:false, error}`); `closeAll` gibt pro Session ein strukturiertes Ergebnis zurück — failed Sessions bleiben im Registry sichtbar statt still verworfen zu werden.
+  - `server.ts`: `createServer({registryOptions})` als Test-Injektionspunkt; `server.close` loggt pro fehlgeschlagenem Teardown ein `logger.warn` (Session-ID + Fehlermeldung) vor `closeServer()`. Hinweis: der Logger redigiert Felder mit „session" im Key — der Test matcht deshalb auf den Error-Text.
+  - `session.ts`: `assertSafeIntegerInRange('requestTimeoutMs', …, 1_000, 120_000)` vor `reset()`/Spawn (keine Side-Effekte bei ungültigem Wert); Konstanten `REQUEST_TIMEOUT_MS_MIN/MAX` spiegeln den Shared-Tool-Schema-Kontrakt.
+  - `rr.ts`: Reason-Fallback als `||`-Kette (error message → stderr → `signal <s>`/`exit <n>`); Probe-`maxBuffer` auf 128 KiB vereinheitlicht (Konvention: Locator 64 KiB, Version-Probe 128 KiB, Recording 512 KiB).
+  - `rr-replay.ts`: neues `waitForExit(child, timeoutMs)` (event-getrieben, identisches Muster zu `connection.ts waitForChildExit`); `stop()` = SIGTERM → 1,5 s Grace (`SIGTERM_GRACE_MS`) → SIGKILL → 2 s Grace (`SIGKILL_GRACE_MS`), Resolution erst beim echten Exit-Event — keine Orphans mehr nach `stop()`.
+  - `index.ts`: `serveStdio(() => createServer(), …)` — `McpServerFactory` erwartet einen `(ctx)`-Parameter; das Weak-Type-Objekt `CreateServerOptions` machte die direkte Zuweisung nicht zuordenbar (TS2345 im Build).
+- **Tests:**
+  - Neu `test/resource-timeout-contract-regression.test.mjs` (4 Tests): (1) `closeAll` liefert per-Session-Ergebnisse, failed Session bleibt registriert; (2) `server.close` loggt Warnung bei fehlgeschlagenem Teardown (rot: Warnung fehlte); (3) `requestTimeoutMs` 999/120001/0/−5/NaN/1.5/Infinity werden als `DapError` abgewiesen, **vor** dem Adapter-Spawn (rot: alt akzeptierte alles); (4) Grenzwerte 1000/120000 akzeptiert + Default 15000 (grüner Guard).
+  - `test/rr-subprocess-regression.test.mjs` +3 Linux-only-Tests: leerer stderr + exit 1 → `/exit 1$/` (rot gegen alte `??`-Kette); stderr-Text → `/probe failure/`; ~100-KiB-Versionzeile > altes 64-KiB-Cap akzeptiert (rot: `maxBuffer exceeded`); `stop()` mit SIGTERM-ignorierendem Fixture → nach Resolution `ESRCH` für die PID + SIGTERM-Grace ≥ 1400 ms eingehalten.
+- **Betroffene Dateien:** `src/server.ts`, `src/index.ts`, `src/dap/session.ts`, `src/dap/session-registry.ts`, `src/adapters/rr.ts`, `src/adapters/rr-replay.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `test/resource-timeout-contract-regression.test.mjs`, `test/rr-subprocess-regression.test.mjs`
+- **Commit:** `358f8e9` `fix(dap): surface teardown failures, validate requestTimeoutMs and bound rr replay stop`
+- **Testkommando/Ergebnis:** rote Phase 3/4 der neuen Suite fails (F-23 ×2, F-32 ×1; Grenzwert-Guard grün); nach Fix `node --test test/resource-timeout-contract-regression.test.mjs` → **4/4 pass**; `npm run check` → **306 Tests, 297 pass, 0 fail, 9 skip**, Exit 0
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Die 3 neuen rr/rr-replay-Tests sind Linux-only (auf win32 skip; WSL Ubuntu-24.04/kali-linux lokal defekt — fehlende `ext4.vhdx`) → Verifikation läuft über CI (Ubuntu); die Reason-Fallback-Expression wurde separat auf win32 sanity-checked (`exit 1` / `boom`). Der `stop()`-Contract-Test würde auch mit altem Code unter leichter Last bestehen (`delay(50)` reicht meist) — der Fix macht die Exit-Garantie deterministisch. Absolute Deadline-Propagation war bereits durch P1.09 (`remainingMs`-Clamping in `sendRequest`/`waitForEvent`/`sendStateChangingRequest`) abgedeckt; P1.11 ergänzt die fehlenden Ressourcen-/Timeout-Verträge.
+
+---
