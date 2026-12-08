@@ -18,7 +18,7 @@ import { debugDiagnoseStopOutputSchema, debugSourceDisassemblyOutputSchema, debu
 const jsonRecord = z.record(z.string(), z.unknown()).describe('Adapter-specific DAP launch or attach configuration object.');
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or adapter-resolvable source file path.'),
-    lines: z.array(z.number().int().positive()).min(1).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
+    lines: z.array(z.number().int().positive()).min(1).max(4096).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
 }).describe('Source file and line breakpoints configured before a live reproduction runs.');
 const snapshotSchema = z.object({
     threadId: z.number().int().positive().optional().describe('Stopped DAP thread to inspect; omit to use the session-selected stopped thread.'),
@@ -474,10 +474,10 @@ export function registerAgentDiagnosticTools(server: McpServer, session: Guarded
             mode: z.enum(['current', 'live', 'codelldb', 'lldb-dap', 'gdb', 'dump']).default('current').describe('current inspects an existing stop; live uses an initialized generic DAP session; codelldb starts CodeLLDB; lldb-dap starts upstream LLVM lldb-dap; gdb starts GNU GDB with --interpreter=dap; dump opens a frozen core/minidump.'),
             request: z.enum(['launch', 'attach']).default('launch').describe('For mode=live, choose whether the initialized DAP adapter launches a target or attaches to an existing authorized target.'),
             configuration: jsonRecord.optional().describe('Required for mode=live: adapter-specific DAP launch/attach configuration.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured before a live/codelldb reproduction completes setup.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured before a live/codelldb reproduction completes setup.'),
             timeoutMs: z.number().int().min(1000).max(120000).default(30000).describe('Maximum milliseconds to wait for the reproduction to stop, exit, or terminate.'),
             program: z.string().min(1).optional().describe('Required for codelldb/lldb-dap/gdb launch modes; optional for CodeLLDB/GDB dumps but required when dumpAdapter=lldb-dap. Local path to the native executable.'),
-            args: z.array(z.string()).optional().describe('Command-line arguments passed to the launched program in codelldb/lldb-dap/gdb modes.'),
+            args: z.array(z.string()).max(128).optional().describe('Command-line arguments passed to the launched program in codelldb/lldb-dap/gdb modes.'),
             cwd: z.string().optional().describe('Working directory for the selected debugger/target launch and a project-root hint for diagnosis.'),
             env: z.record(z.string(), z.string()).optional().describe('Environment variables supplied to the launched program in codelldb/lldb-dap/gdb modes.'),
             stopOnEntry: z.boolean().default(false).describe('When true in codelldb/lldb-dap/gdb modes, request an initial debugger stop at program entry before normal execution.'),

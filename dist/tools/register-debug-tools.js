@@ -6,7 +6,7 @@ import { debugContinueOutputSchema, debugDisconnectOutputSchema, debugSnapshotOu
 const jsonRecord = z.record(z.string(), z.unknown());
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or adapter-resolvable source file path'),
-    lines: z.array(z.number().int().positive()).min(1),
+    lines: z.array(z.number().int().positive()).min(1).max(4096),
 });
 const sourceBreakpointSchema = z.object({
     line: z.number().int().positive(),
@@ -109,11 +109,11 @@ export function registerDebugTools(server, session) {
         description: 'Launch a native program through an initialized CodeLLDB session. Uses terminal=console so no runInTerminal reverse request is required.',
         inputSchema: z.object({
             program: z.string().min(1),
-            args: z.array(z.string()).optional(),
+            args: z.array(z.string()).max(128).optional(),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
             stopOnEntry: z.boolean().default(false),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ program, args, cwd, env, stopOnEntry, breakpoints }) => session.launch(buildCodeLldbLaunchConfiguration({
         program: program,
@@ -129,7 +129,7 @@ export function registerDebugTools(server, session) {
             pid: z.number().int().positive(),
             program: z.string().min(1).optional(),
             stopOnEntry: z.boolean().default(true),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ pid, program, stopOnEntry, breakpoints }) => session.attach(buildCodeLldbAttachConfiguration({
         pid: pid,
@@ -141,7 +141,7 @@ export function registerDebugTools(server, session) {
         description: 'Start a local Debug Adapter Protocol process and initialize a debug session. The adapter is spawned directly without a shell.',
         inputSchema: z.object({
             adapterCommand: z.string().min(1),
-            adapterArgs: z.array(z.string()).optional(),
+            adapterArgs: z.array(z.string()).max(128).optional(),
             adapterId: z.string().min(1),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
@@ -161,12 +161,12 @@ export function registerDebugTools(server, session) {
     server.registerTool('debug_launch', {
         title: 'Launch Debuggee',
         description: 'Send a DAP launch request, wait for initialization, configure optional source breakpoints, and complete DAP configuration.',
-        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).optional() }),
+        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).max(128).optional() }),
     }, wrap(async ({ configuration, breakpoints }) => session.launch(configuration, (breakpoints ?? []))));
     server.registerTool('debug_attach', {
         title: 'Attach Debugger',
         description: 'Send a DAP attach request to an authorized local target and complete DAP configuration.',
-        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).optional() }),
+        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).max(128).optional() }),
     }, wrap(async ({ configuration, breakpoints }) => session.attach(configuration, (breakpoints ?? []))));
     server.registerTool('debug_set_breakpoints', {
         title: 'Set Source Breakpoints',
@@ -176,7 +176,7 @@ export function registerDebugTools(server, session) {
     server.registerTool('debug_set_source_breakpoints', {
         title: 'Set Advanced Source Breakpoints',
         description: 'Replace source breakpoints for one file, including optional condition, hit condition, column and log message.',
-        inputSchema: z.object({ source: z.string().min(1), breakpoints: z.array(sourceBreakpointSchema) }),
+        inputSchema: z.object({ source: z.string().min(1), breakpoints: z.array(sourceBreakpointSchema).max(128) }),
     }, wrap(async ({ source, breakpoints }) => ({
         source,
         breakpoints: await session.setSourceBreakpoints(source, breakpoints),
@@ -184,12 +184,12 @@ export function registerDebugTools(server, session) {
     server.registerTool('debug_set_function_breakpoints', {
         title: 'Set Function Breakpoints',
         description: 'Replace function breakpoints when supported by the active DAP adapter.',
-        inputSchema: z.object({ breakpoints: z.array(functionBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(functionBreakpointSchema).max(128) }),
     }, wrap(async ({ breakpoints }) => session.setFunctionBreakpoints(breakpoints)));
     server.registerTool('debug_set_instruction_breakpoints', {
         title: 'Set Instruction Breakpoints',
         description: 'Replace instruction breakpoints at DAP instruction references when supported by the adapter.',
-        inputSchema: z.object({ breakpoints: z.array(instructionBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(instructionBreakpointSchema).max(1024) }),
     }, wrap(async ({ breakpoints }) => session.setInstructionBreakpoints(breakpoints)));
     server.registerTool('debug_data_breakpoint_info', {
         title: 'Resolve Data Breakpoint',
@@ -203,14 +203,14 @@ export function registerDebugTools(server, session) {
     server.registerTool('debug_set_data_breakpoints', {
         title: 'Set Data Breakpoints',
         description: 'Replace data breakpoints/watchpoints using dataIds returned by debug_data_breakpoint_info.',
-        inputSchema: z.object({ breakpoints: z.array(dataBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(dataBreakpointSchema).max(128) }),
     }, wrap(async ({ breakpoints }) => session.setDataBreakpoints(breakpoints)));
     server.registerTool('debug_set_exception_breakpoints', {
         title: 'Configure Exception Breakpoints',
         description: 'Configure adapter-defined exception filters, optionally with filter conditions.',
         inputSchema: z.object({
-            filters: z.array(z.string()).default([]),
-            filterOptions: z.array(exceptionFilterOptionSchema).optional(),
+            filters: z.array(z.string()).max(128).default([]),
+            filterOptions: z.array(exceptionFilterOptionSchema).max(128).optional(),
         }),
     }, wrap(async ({ filters, filterOptions }) => session.setExceptionBreakpoints(filters, filterOptions)));
     server.registerTool('debug_pause', {

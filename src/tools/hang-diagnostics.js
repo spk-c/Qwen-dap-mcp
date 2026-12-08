@@ -511,7 +511,7 @@ export function registerHangDiagnosticTool(server, session) {
                 .describe('Required for codelldb/lldb-dap/gdb launch; optional executable image hint for adapter-specific attach.'),
             pid: z.number().int().positive().optional()
                 .describe('Required for codelldb/lldb-dap/gdb attach modes; ignored for launch and generic live configuration.'),
-            args: z.array(z.string()).optional()
+            args: z.array(z.string()).max(128).optional()
                 .describe('Command-line arguments for codelldb/lldb-dap/gdb launch modes.'),
             cwd: z.string().optional()
                 .describe('Working directory for adapter-owned launches and a project-root hint for hang triage.'),

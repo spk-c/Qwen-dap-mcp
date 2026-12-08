@@ -4,7 +4,7 @@ import { REMOTE_DEBUG_HOSTS_ENV } from '../remote-endpoint.js';
 import { DEBUG_SESSION_CONTROL_ANNOTATIONS, LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
 const breakpointGroupSchema = z.object({
     source: z.string().min(1),
-    lines: z.array(z.number().int().positive()).min(1),
+    lines: z.array(z.number().int().positive()).min(1).max(4096),
 });
 function result(value) {
     return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
@@ -61,11 +61,11 @@ export function registerLldbDapTools(server, session) {
         annotations: DEBUG_SESSION_CONTROL_ANNOTATIONS,
         inputSchema: z.object({
             program: z.string().min(1),
-            args: z.array(z.string()).optional(),
+            args: z.array(z.string()).max(128).optional(),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
             stopOnEntry: z.boolean().default(false),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ program, args, cwd, env, stopOnEntry, breakpoints }) => session.launch(buildLldbDapLaunchConfiguration({
         program: program,
@@ -82,7 +82,7 @@ export function registerLldbDapTools(server, session) {
             pid: z.number().int().positive(),
             program: z.string().min(1).optional(),
             stopOnEntry: z.boolean().default(true),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ pid, program, stopOnEntry, breakpoints }) => session.attach(buildLldbDapAttachConfiguration({
         pid: pid,
@@ -97,7 +97,7 @@ export function registerLldbDapTools(server, session) {
             host: z.string().min(1).describe(`Authorized lldb-server hostname/IP. Loopback is allowed automatically; other exact hosts require ${REMOTE_DEBUG_HOSTS_ENV}.`),
             port: z.number().int().min(1).max(65535).describe('lldb-server gdbserver TCP port from 1 through 65535.'),
             program: z.string().min(1).optional().describe('Optional local matching executable image for symbols and pre-attach breakpoint resolution.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured around remote attach setup.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured around remote attach setup.'),
         }),
     }, wrap(async ({ host, port, program, breakpoints }) => {
         const options = {

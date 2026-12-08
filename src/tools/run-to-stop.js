@@ -125,7 +125,7 @@ export async function runToStop(session, options) {
 const jsonRecord = z.record(z.string(), z.unknown()).describe('Adapter-specific DAP launch or attach configuration.');
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or adapter-resolvable source file path.'),
-    lines: z.array(z.number().int().positive()).min(1).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
+    lines: z.array(z.number().int().positive()).min(1).max(4096).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
 }).describe('Source file and line breakpoints applied before configuration completes.');
 const snapshotSchema = z.object({
     threadId: z.number().int().positive().optional().describe('Stopped thread to snapshot; omit to use the thread from the stopped event.'),
@@ -154,7 +154,7 @@ export function registerRunToStopTool(server, session) {
         inputSchema: z.object({
             request: z.enum(['launch', 'attach']).default('launch').describe('Choose launch to start a new target from configuration, or attach to connect to an existing authorized local target.'),
             configuration: jsonRecord,
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoint groups configured before the debugger completes launch/attach setup.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoint groups configured before the debugger completes launch/attach setup.'),
             timeoutMs: z.number().int().min(1000).max(120000).default(30000).describe('Maximum milliseconds to wait for the first stopped, exited, or terminated event.'),
             snapshot: snapshotSchema.optional(),
         }),

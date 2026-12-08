@@ -4,7 +4,7 @@ import { REMOTE_DEBUG_HOSTS_ENV } from '../remote-endpoint.js';
 import { LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS } from './tool-annotations.js';
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or GDB-resolvable source file path.'),
-    lines: z.array(z.number().int().positive()).min(1).describe('One or more 1-based source lines to set before configurationDone.'),
+    lines: z.array(z.number().int().positive()).min(1).max(4096).describe('One or more 1-based source lines to set before configurationDone.'),
 });
 function result(value) {
     return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
@@ -57,12 +57,12 @@ export function registerGdbDapTools(server, session) {
         annotations: LOCAL_TARGET_EXECUTION_ANNOTATIONS,
         inputSchema: z.object({
             program: z.string().min(1).describe('Local native executable to launch.'),
-            args: z.array(z.string()).optional().describe('Command-line arguments for the inferior.'),
+            args: z.array(z.string()).max(128).optional().describe('Command-line arguments for the inferior.'),
             cwd: z.string().optional().describe('Working directory inherited by the inferior.'),
             env: z.record(z.string(), z.string()).optional().describe('Exact environment object passed to the GDB launch request.'),
             stopOnEntry: z.boolean().default(false).describe('Stop at the first instruction using GDB starti semantics.'),
             stopAtBeginningOfMainSubprogram: z.boolean().default(false).describe('Stop at the main subprogram using GDB start semantics.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured before the inferior runs.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured before the inferior runs.'),
         }),
     }, wrap(async ({ program, args, cwd, env, stopOnEntry, stopAtBeginningOfMainSubprogram, breakpoints }) => session.launch(buildGdbDapLaunchConfiguration({
         program: program,
@@ -79,7 +79,7 @@ export function registerGdbDapTools(server, session) {
         inputSchema: z.object({
             pid: z.number().int().positive().describe('Authorized local process ID to attach.'),
             program: z.string().min(1).optional().describe('Optional matching executable image used for symbols when GDB cannot infer it.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured before attach setup completes.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured before attach setup completes.'),
         }),
     }, wrap(async ({ pid, program, breakpoints }) => session.attach(buildGdbDapPidAttachConfiguration({ pid: pid, ...(program ? { program: program } : {}) }), (breakpoints ?? []))));
     server.registerTool('debug_attach_gdb_remote', {
@@ -91,7 +91,7 @@ export function registerGdbDapTools(server, session) {
             port: z.number().int().min(1).max(65535).optional().describe('Preferred structured gdbserver TCP port from 1 through 65535.'),
             target: z.string().min(1).optional().describe('Backward-compatible TCP host:port form only, for example localhost:1234 or [::1]:1234. Arbitrary GDB target syntax is rejected.'),
             program: z.string().min(1).optional().describe('Optional local unstripped executable used for matching symbols; it must match the remote target binary.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured after connecting to the authorized endpoint.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured after connecting to the authorized endpoint.'),
         }).superRefine((value, context) => {
             const hasTarget = typeof value.target === 'string' && value.target.trim().length > 0;
             const hasHost = typeof value.host === 'string' && value.host.trim().length > 0;
