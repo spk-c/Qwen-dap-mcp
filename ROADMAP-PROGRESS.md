@@ -424,3 +424,29 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Keine kritischen/hohen Befunde offen (DoD erfüllt). Die Schema-Bounds sind absichtlich generous (128/1024/4096) — ein Agent, der mehr als 1024 Instruction-Breakpoints in einem Aufruf will, muss mehrere Calls senden (dokumentiert durch die Tests). `lines`-Cap 4096 pro Gruppe; Gruppen selbst auf 128 cappt → Worst-Case-Input ~524k Zeilennummern, immer noch bounded.
 
 ---
+
+## P2 — Audit vollständig schließen und Debugger-Robustheit
+
+### P2.01 — F-17/F-33/F-35 Adapter-Erkennung
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (alle drei Audit-IDs CONFIRMED, vor dem Fix reproduziert):**
+  - **F-35 (`src/adapters/gdb-dap.ts`):** Der Versions-Regex erfasste „minor“ am ersten Dot-Segment (Patch-Segmente wie das trailing `.0` von `14.1.0` wurden implizit verworfen, aber nie dokumentiert). Beim Abarbeiten zusätzlich ein echter Edge-Case jenseits des Audits entdeckt: bei Package-Name-Präfixen wie `gdb-14.1-3.fc40 (GNU gdb) 13.2` wählte der alte Regex/der Fallback fälschlich **14.1** (Präfix) statt der kanonischen Banner-Version **13.2** — der rote Test wies `major=14` nach, erwartet 13.
+  - **F-33 (`src/adapters/lldb-dap.ts:117`, `src/adapters/codelldb.ts:141`):** Not-Found-Fälle warfen ein Plain `Error` statt `DapError` — inkonsistente Fehlerklassifikation/Ursachenkette gegenüber allen anderen Adapter-Discovery-Fehlern (GDB/rr warfen bereits `DapError`).
+  - **F-17 (`src/diagnostics/symbol-doctor.ts:26-31`):** `resolveSymbolInspectionTool` warf sofort, wenn der konfigurierte Env-Var-Pfad (`QWEN_DAP_MCP_LLVM_READOBJ`/`QWEN_DAP_MCP_LLVM_PDBUTIL`) nicht existierte — ein Tippfehler im Pfad ließ *jeden* Symbol-Inspect-Aufruf (`inspectBinaryIdentity`, `inspectPdbIdentity`) scheitern, statt auf Autodetection zurückzufallen.
+- **Fix:**
+  - **F-35:** Regex um optionales `\)?` erweitert, damit die kanonische Banner-Version nach einem Package-Präfix wieder matcht (`gdb-14.1-3.fc40 (GNU gdb) 13.2` → 13.2); Kommentar dokumentiert die Minor-Semantik (erstes Dot-Segment, Patch-Segmente ignoriert). `assertGdbDapVersionSupported` aus `probeGdbVersion` als exportierte Pure-Funktion extrahiert (Cross-Platform-Testbarkeit ohne Subprocess).
+  - **F-33:** Beide Not-Found-Throws auf `DapError` umgestellt (Import war bereits vorhanden).
+  - **F-17:** `resolveExistingFile` in try/catch; bei fehlendem konfiguriertem Pfad `logger.warn` mit `tool`/`envName`/`configured`-Fields, danach Fallback auf `commandOnPath(name)` statt Throw.
+- **Tests (5 neu, rote Phase 4/4 fail verifiziert, grüne Phase 5/5 pass):**
+  - `test/adapter-config-regression.test.mjs`: F-35-Parser-Test (Banner-Präferenz + Minor-Semantik, inkl. `gdb-14.1-3.fc40 (GNU gdb) 13.2` → 13.2/2 und Debian-Form `GNU gdb (Debian 14.2.0.5.1-1) 14.2`); F-35-Discovery-Gate (Pure-Gate `assertGdbDapVersionSupported` plattformunabhängig + Fixture-Spawn-End-to-End); F-33-DapError-Test für lldb-dap und CodeLLDB.
+  - `test/symbol-doctor-regression.test.mjs`: F-17-Fallback-Test (kaputter Pfad → kein Throw, stderr-Warn-Record mit `/falling back to autodetection/i` und `fields.configured` enthält den Pfad) + DoD-Test „Pfade mit Leerzeichen" (gültiger Pfad `fake symbol tool.exe` wird kanonisch aufgelöst, ohne Ausführung).
+  - **Windows-Falle:** Die `.cmd`-Fixture konnte unter win32 nicht mit `spawnSync(..., {shell:false})` gestartet werden (EINVAL für `.cmd`/`.bat`) → Spawn-Teil des Discovery-Gates läuft nur unter Linux/macOS (Repo-Konvention wie `rr-subprocess-regression`/`symbol-probe-subprocess`), die Pure-Gate-Assertions laufen plattformunabhängig; Ubuntu-CI deckt den End-to-End-Pfad ab. Ungenutzte `fixtures/fake-gdb-version.cmd` entfernt, `fixtures/fake-gdb-version.sh` (`echo "GNU gdb $FAKE_GDB_VERSION"`) als einzige Fixture beibehalten.
+- **Betroffene Dateien:** `src/adapters/gdb-dap.ts`, `src/adapters/lldb-dap.ts`, `src/adapters/codelldb.ts`, `src/diagnostics/symbol-doctor.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), `test/adapter-config-regression.test.mjs`, `test/symbol-doctor-regression.test.mjs`, neu `fixtures/fake-gdb-version.sh`, gelöscht `fixtures/fake-gdb-version.cmd`
+- **Commit:** `9b80217` `fix(adapters): harden GDB version parsing, DapError not-found and symbol tool fallback`
+- **Testkommando/Ergebnis:** `node --test test/symbol-doctor-regression.test.mjs` → **18/18 pass** (inkl. 2 neuer F-17-Tests); `node --test test/adapter-config-regression.test.mjs` → **19/19 pass** (inkl. 3 neuer P2.01-Tests); `npm run check` → **315 Tests, 306 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; `git diff --ignore-cr-at-eol` zeigt ausschließlich beabsichtigten Content-Drift (keine CRLF-Churn-Regression)
+- **Exit-Code:** 0
+- **Plattform:** win32 (Spawn-Gate-Teil Linux-only, siehe Windows-Falle)
+- **Offene Risiken:** Der F-35-Fallback-Zweig (`\bgdb[^\d]*(\d+)`) greift nur noch, wenn keine kanonische Banner-Form erkannt wird — Package-Präfixe ohne Klammer-Banner (rein hypothetisch) könnten weiterhin die Präfix-Version wählen; durch den Banner-Präfix-Test abgesichert. `assertGdbDapVersionSupported` ist jetzt öffentliche API (exportiert) — Semantik stabil durch Tests verankert.
+
+---

@@ -79,7 +79,7 @@ Für v0.20.0 müssen P0–P4 abgeschlossen oder nicht-kritische Restpunkte ausdr
 
 ## P2 — Audit vollständig schließen und Debugger-Robustheit
 
-- [ ] **P2.01 — F-17/F-33/F-35 Adapter-Erkennung.** Explizit falsche Symbol-Tool-Pfade mit verständlichem Fehler oder dokumentiertem Fallback behandeln; lldb/codelldb Not-Found als DapError konsistent; GDB-Versionen korrekt auslesen. Tests für fehlende Tools, Pfade mit Leerzeichen, Versionstexte und unsupported capabilities.
+- [x] **P2.01 — F-17/F-33/F-35 Adapter-Erkennung.** Explizit falsche Symbol-Tool-Pfade mit verständlichem Fehler oder dokumentiertem Fallback behandeln; lldb/codelldb Not-Found als DapError konsistent; GDB-Versionen korrekt auslesen. Tests für fehlende Tools, Pfade mit Leerzeichen, Versionstexte und unsupported capabilities.
 - [ ] **P2.02 — F-20/F-25/F-27/F-28 Evidence/Doku.** SARIF informationUri auf Maintainer-Repo, BigInt/circular values kontrolliert serialisieren oder typed reject, generierte SARIF-Dateien ignorieren, Runtime-Modulzahl aus Build-Inventar abgleichen. DoD: Package/Doku-Checks grün, keine vertraulichen Artefakte in Git.
 - [ ] **P2.03 — F-24/F-41/F-45 Tool-Annotations.** Evidence-Export/Import und Session-List vs mutierende Aktionen, LLDB launch/attach klassifizieren; bei gemischten Aktionen konservative Annotation oder kompatible optionale Trennung. Alle registrierten Tools gegen Matrix und Verhalten testen.
 - [ ] **P2.04 — F-30/F-47 Diagnosequalität.** Nicht-Objekt-Exception-Daten sicher normalisieren; Registeraufnahme unabhängig von Local-Anzahl nach Budget priorisieren; für Nicht-Crash-Stops korrekte Stop-Gründe statt erfundener Hypothesen. DoD: strukturierte Evidenz, unknown klar erkennbar, Snapshot-Budgets eingehalten.
