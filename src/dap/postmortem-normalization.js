@@ -39,9 +39,15 @@ export function normalizePostmortemSnapshot(snapshot) {
     const stopped = isRecord(snapshot.stopped)
         ? { ...snapshot.stopped, description: appendHint(snapshot.stopped.description, hint) }
         : snapshot.stopped;
-    const exception = snapshot.exception
+    // F-30: a truthy non-object exception (e.g. a raw string from an older
+    // adapter) would otherwise spread into a corrupt {0: ...} shape. Records are
+    // extended in place, raw strings are normalized into a structured description,
+    // and any other value (null/undefined/number/array) is preserved untouched.
+    const exception = isRecord(snapshot.exception)
         ? { ...snapshot.exception, description: appendHint(snapshot.exception.description, hint) }
-        : snapshot.exception;
+        : typeof snapshot.exception === 'string'
+            ? { description: appendHint(snapshot.exception, hint) }
+            : snapshot.exception;
     return {
         ...snapshot,
         postmortem: true,
