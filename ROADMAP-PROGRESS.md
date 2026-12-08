@@ -830,3 +830,26 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** EACCES-Pfad nur unter POSIX getestet (CI-Ubuntu-Job deckt ihn ab); Windows-EFTYPE-Pfad lokal verifiziert. `spawnFailureHint` ist rein additiv (neue Export-Funktion, keine API-Änderung). CodeLLDB-`searched`-Liste ist additiv länger geworden — keine Schema-Abhängigkeit.
 
 ---
+
+### P3.05 — Qwen-Modell-gesteuerter Offline-/Local-E2E
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Mit freigegebenem lokalem Qwen-Endpunkt und isolierter CLI-Konfiguration eine eigene C++-Crash-Fixture diagnostizieren lassen. Keine Zugangsdaten, keine fremden Prozesse, keine kostenpflichtige API. Strukturierten Tooltrace prüfen: tatsächlicher Aufruf, Erfolg, Diagnose; Prosa allein zählt nicht. Offline-Trace-Verifier separat grün. Falls lokale Inferenz nicht verfügbar: BLOCKED, nicht simuliert.
+- **Umsetzung:**
+  - *Fixture:* `integration/fixture/native-debug.cpp` (bereits getrackt) — `crash_marker()` mit Null-Pointer-Dereferenz; kompiliert mit MSVC `/Zi /Od /EHsc` nach `integration/bin/native-debug.exe` (gitignored, über `NATIVE_DAP_BINARY` überschreibbar).
+  - *Trace-Verifier (`integration/mcp-e2e-trace.mjs`):* `eventsFrom()` parst jetzt zusätzlich zu JSONL auch das einzelne JSON-Array von Qwen `--output-format json`; neu `verifiedQwenMcpInvocation()` — akzeptiert direkte MCP-Namen (`mcp__qwen-dap-mcp__<tool>`) und die deferred `tool_call`-Bridge (`name='tool_call'`, `input.name=<mcp-name>`), Erfolg nur bei nicht-fehlerhaftem `tool_result` mit passender ID; neu `verifiedCrashDiagnosis()` — verlangt `crash_marker` **und** strukturiertes `faultLocation` im erfolgreichen Resultat, Prosa allein genügt nicht.
+  - *Runner (`integration/local-model-e2e.mjs`, neu):* Opt-in-Skript, Exit-Codes 0=verifiziert / 2=BLOCKED / 1=fehlgeschlagen. Preconditions in Reihenfolge: `dist/index.js`, kompilierte Fixture, auflösbarer Qwen-CLI-Einstiegspunkt, erreichbarer Endpunkt (`QWEN_LOCAL_E2E_ENDPOINT`, default `http://127.0.0.1:8080/v1`; Modell `QWEN_LOCAL_E2E_MODEL`, default `qwen4-35b-a3b`). Isolierte MCP-Konfiguration im Temp-Verzeichnis (Toolset `agent`, HOL Guard aus), Qwen headless mit `--safe-mode` und OpenAI-Auth gegen den lokalen Endpunkt — keine Zugangsdaten, keine paid-API.
+  - *Windows-Falle (behoben):* Node ≥ 20.12 verwirft `spawn()` von `.cmd`/`.bat`-Shims ohne Shell mit `EINVAL`. `resolveQwenEntry()` ermittelt `cli-entry.js` direkt (npm-Prefix-Kandidat, `where.exe qwen.cmd`-Ableitung, POSIX-`which`+realpath, Override `QWEN_CLI_PATH`) und startet über `process.execPath` — deterministisch, ohne Shell-Escaping-Fallen.
+- **Tests (3 neu in `test/authenticated-client-trace.test.mjs`, Suite jetzt 7 Tests):**
+  1. JSON-Arrary-Parsing: einzelne Qwen-JSON-Zeile wird in flache Events zerlegt.
+  2. Qwen-MCP-Verifikation: direkt + Bridge zählen; Default-Tool darf anderen Aufruf nicht matchen; `tool_use` ohne Resultat ist kein Beweis; Fehler-Resultat zählt nicht; Prosa zählt nie.
+  3. Crash-Diagnose-Evidenz: strukturierter `faultLocation` nötig; Prosa-Only-Resultat abgelehnt; falsches Tool abgelehnt; Fehler-Resultat abgelehnt.
+- **E2E-Lauf (echt, lokal):** Modell rief `debug_this_crash(mode='lldb-dap', program=native-debug.exe, args=['crash'])` über die `tool_call`-Bridge auf; strukturiertes Resultat mit `crash_marker`/`faultLocation`-Evidenz; Skript-Exit 0: „crash diagnosis verified via structured MCP tool trace“.
+- **Betroffene Dateien:** `integration/mcp-e2e-trace.mjs`, `test/authenticated-client-trace.test.mjs`, neu `integration/local-model-e2e.mjs`, `roadmap.md`
+- **Commit:** `a7606e6` `test(integration): add opt-in local model E2E with structured Qwen trace verification`
+- **Testkommando/Ergebnis:** `node --test test/authenticated-client-trace.test.mjs` → **7/7 pass**; `node integration/local-model-e2e.mjs` → **Exit 0** (verifiziert); `npm run check` → **393 Tests, 383 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Der E2E-Lauf ist bewusst Opt-in und nicht Teil von CI (Endpunkt ist maschinenspezifisch; ohne ihn BLOCKED-Exit 2 statt Simulation). Die deferred `tool_call`-Bridge ist Qwen-CLI-Verhalten; der Verifier akzeptiert beide Darstellungsformen.
+
+---
