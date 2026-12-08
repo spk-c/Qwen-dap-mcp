@@ -1274,3 +1274,66 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Keine neuen. Der übrige Review-„Verdacht" (Ubuntu-CI für die Linux-only-Tests) klärt der erste CI-Grün-Lauf nach dem Push — in P4.01/P4.04 bereits vermerkt.
 
 ---
+
+## RC-Abnahmebericht v0.20.0 (P4.06)
+
+### Baseline-SHA / Arbeitsbranch / RC-SHA:
+
+- **Baseline:** `c6e4cd528632062504d1b3c14c7ed742887bf262` (main, 14 Commits vor origin/main)
+- **Arbeitsbranch:** `roadmap/v0.20.0` (von HEAD erzeugt; alle 14 bestehenden Commits erhalten, kein destruktiver Git-Befehl)
+- **RC-SHA:** `5d6e803` (`docs(roadmap): close the final-review follow-ups and refresh the RC metrics`); dieser Bericht wird als letzter RC-Commit gefolgt — vollständige Liste via `git log --oneline c6e4cd5..HEAD`
+
+### Aufgaben erledigt / offen / blockiert:
+
+- **P0 (5/5 erledigt):** P0.01–P0.05 — Repository gesichert, Toolchain erfasst (Node v26.12.1, lldb-dap 22.1.8), Baseline gemessen (234 Tests, Coverage 75.00/80.54/80.09), 14 vorhandene Fix-Commits geprüft, Audit-Inventar synchronisiert.
+- **P1 (12/12 erledigt):** P1.01–P1.12 — F-9/F-16/F-18/F-19/F-21/F-22/F-26/F-31/F-36/F-42/F-43/F-44/F-46/F-48 gefixt; Policy-Matrix vollständig (P1.09); DAP-Transport/Abbruch (P1.10); Ressourcen-/Timeout-Verträge (P1.11); Deep-Security-Review ohne offene kritische/hohen Befunde (P1.12).
+- **P2 (10/10 + Re-Audit erledigt):** P2.01–P2.10 — Adapter-Erkennung, Evidence/Doku, Tool-Annotations, Diagnosequalität, Laufzeit-Workflows, Auditabschluss **48/48**, Session-Isolation, Capabilities/Fallbacks, Evidence-first, Seed-Stress (100+ Lebenszyklen). Re-Audit-Befunde **N-1–N-5 alle gefixt** (`e294ddd`).
+- **P3 (16/16 erledigt):** P3.01–P3.16 — Extension-Bundle, Skill-Strukturierung, Toolset/MCP-Schema, Spawn-Diagnostik, lokales Modell-E2E mit strukturiertem Qwen-Tooltrace (Exit 0), Multi-Client (6/6 + echte Handshakes), authentifizierte Modell-E2E offline verifiziert (Paid-Lauf dokumentiert deferred), Windows-native E2E, Linux/macOS-E2E (CI), Remote/Postmortem, Ausgabe-Budget, Transport-/Workflow-Benchmarks ohne Regression, Hotspot-Profiling (keine Cache-Schicht nötig), Coverage-Schwellen 70/76/80, Doku-Sync.
+- **P4 (6/7 erledigt):** P4.01–P4.06 — CI-Timeouts, Dependencies + Action-Pins, reproduzierbares Build + Tarball-Gate, Release-Metadaten 0.20.0 (sechs Felder SYNC_OK), unabhängiger Final-Review (Verdict „RC ready nach M-1"; M-1/m-2/n-3/n-4 alle geschlossen: `e294ddd`, `399e9a6`, `5d6e803`), dieser Abnahmebericht. **P4.07 Veröffentlichung: offen — separates Freigabegate** (Push/PR/CI, Tag, npm-Publish, MCP-Registry).
+- **Blockiert:** keine. **P5:** nicht Teil von v0.20.0 (nächste Version laut roadmap.md).
+
+### Audit-Findings geschlossen / nicht zutreffend / offen (von 48):
+
+- **Geschlossen: 48/48** — 47 IDs mit Commit + Regressionstest, F-29 bereinigt (P0.04 verifiziert: alle 5 Junk-Dateien weg, keine junk-getrackten Dateien). Schwerenzuordnung deckt sich mit `docs/bug-audit-2026-11-28.md`; die vier SUSPECTED-IDs (F-36/F-40/F-44/F-46) wurden vor dem Fix durch rote Tests reproduziert.
+- **Re-Audit N-1–N-5:** alle gefixt (`e294ddd`; N-1 = F-49, mit Cross-Platform-Guard + Linux-E2E).
+- **Final-Review M-1/m-2/n-3/n-4:** alle geschlossen (`e294ddd`/`548a87c`/`cac0ce0` für M-1, `399e9a6` für n-4, `5d6e803` für m-2/n-3).
+- **Nicht zutreffend: 0. Offen: 0.**
+
+### Testanzahl, Coverage, CI-Links, reale Adapter-/Client-Versionen:
+
+- **Tests:** `npm run check` → **446 Tests, 435 pass, 0 fail, 11 skip** (Plattform-/CI-umgebungsabhängig), Exit 0; Baseline war 234/228/6 → **+212 Tests** netto. 52 Module ohne `@ts-nocheck`, 0 Strict-Diagnosen, 43 Docs-Links, Paket 0.20.0/52 Module.
+- **Coverage:** `npm run test:coverage` → Exit 0, all files **86.76 % Zeilen / 88.36 % Funktionen / 83.59 % Branches** (Schwellen 70/76/80; Baseline 75.00/80.54/80.09). Windows-lokale Messung; der Linux-CI-Claim folgt mit dem ersten Push.
+- **CI:** noch kein Lauf (Branch nicht gepusht) — obligatorisch: `ci.yml` (ubuntu/windows × Node 20/22/24, `npm run check` + `check:pack` + Build-Sync-Gate, Coverage-Job, Client-Compat-Job); ergänzend native-debug, windows-minidump, macos-native, remote-debug, postmortem, codeql, client-cli, release, authenticated-client-e2e (manuell). Alle 10 Workflows SHA-gepinnt mit expliziten Timeouts.
+- **Adapter (real):** lldb-dap LLVM 22.1.8 (Windows-E2E, P3.08); GDB/LLDB-DAP/CodeLLDB/rr über die CI-Workflows (Linux); macOS über `macos-native.yml`; Remote-GDB-Server über `remote-debug.yml`; Windows-Minidump über `windows-minidump.yml`. GDB/rr lokal nicht verfügbar (dokumentiert, P0.02).
+- **Clients (echte Handshakes):** Claude Code 2.1.247 (`claude mcp list` → `✔ Connected`), Codex CLI 0.174.0 (Status `enabled`), Qwen Code 0.29.6 (registriert + headless-Modell-E2E P3.01/P3.05); Gemini CLI/Cursor/VS Code: Beispielkonfigurationen via `test:clients` validiert (6/6), lokal nicht installiert.
+
+### Benchmark Baseline → RC, Messbedingungen und Wiederholungen:
+
+- **Transport:** `benchmark/dap-transport.mjs` — 1000 Frames × 5 Wiederholungen (Mediane), gleicher Host/Node, isolierte Worktrees: Baseline `c6e4cd5` vs RC `942e188`. Ratios p95: 0.87–0.96, p99: 0.73–0.90, Throughput: 1.06–1.09×; CPU/Frame identisch unter `process.cpuUsage`-Auflösung; RSS-Delta large ~16 MB (GC-Rauschen). `regressions: []`, Exit 0 bei `--fail-on-regression`. Messdaten: `benchmark/results/transport-baseline-c6e4cd5.json`, `transport-rc-942e188.json`.
+- **Workflow-E2E:** `benchmark/workflow-e2e.mjs` — 3 Repeats × 4 Workflows, In-Process-Server (Toolset `full`, HOL Guard 0): Erfolgsquote 1.0 überall, `regressions: []`; messbare Verhaltensverbesserung (Baseline NaN-Timeout → RC strukturierter Stop-Zustand). Messdaten: `workflow-e2e-baseline-c6e4cd5.json`, `workflow-e2e-rc-0c57f01.json`.
+- **Hotspots:** `benchmark/hotspots.mjs` — 200 Iterationen, deterministischer Fake-Adapter: bridge-seitige Kosten <0.1 ms/Aufruf → Entscheidung: keine Cache-Schicht (Invalidierungs-Risiko ohne messbaren Nutzen). Messdaten: `hotspots-rc-df007c4.json`.
+
+### Security- und Kompatibilitätsrisiken:
+
+- **Security:** `npm audit` 0 Advisories; Policy-Matrix (Profile × Toolsets × inspect-only × HOL Guard × Child-Opt-in × Remote-Allowlist) testverankert; Logger-Redaction (JWT/URL-Userinfo/Session-Keys); Evidence-Grenzen (Roots, Pfadidentität, JSON-Tiefe, Größen); keine offenen kritischen/hohen Befunde.
+- **Kompatibilität:** Breaking Changes: keine — nur additive Output-Felder (`instructionMatch`, neue Hypothesen-`kind`-Werte wie `non-crash-stop`, Befundtyp `instruction-pointer-unparsed`); strikt parsende Clients sollten unbekannte Werte tolerieren.
+- **Restrisiken:** Linux-CI-Claim (inkl. drei Linux-only-Tests) steht bis zum ersten Push aus; der Paid-Modell-E2E ist deferred (manueller Workflow, Struktur offline verifiziert); macOS/rr/Remote nur über die CI-Matrix belegt.
+
+### Commit-Liste:
+
+76 Commits `c6e4cd5..5d6e803` auf `roadmap/v0.20.0` (vollständig: `git log --oneline c6e4cd5..HEAD`; pro-task-Referenzen in diesem Journal). Schlüssel-Commits:
+
+- **P0/P1:** `078f745` (Audit-Report/Roadmap/Journal), `da92269` (LSP-Konfig), `37777f4` (F-9), `e86e17c` (F-16), `ef5d9c0` (F-18), `06844e0` (F-19), `854d19e` (F-21/22), `13b10ea` (F-26/48), `9b00985` (F-31), `34b55cd` (F-36/42/43/44/46), `0b65c46` (Policy-Matrix), `0ae5c7f` (Transport), `358f8e9` (F-23/32/34), `94cfc27` (Schema-Grenzen)
+- **P2:** `9b80217` (F-17/33/35), `62780f5` (F-20/25/27/28), `30fc482` (F-24/41/45), `ff6ae55` (F-30/47), `54e7e32` + `b6cffdb` (F-37–F-40), `2444e34` (Lifecycle-Lock), `ced897b` (Capabilities), `f6bf6e6` (Klassifizierung), `87f26f4` (Stress), `e294ddd` (N-1…N-5)
+- **P3:** `b7e4f11` (Extension-Bundle), `ba897bd` (Skill), `4f7a1e0` (Toolset/Cancel), `dd925c9` (Spawn-Diagnostik), `a7606e6` (Modell-E2E), `f6aa7bf` (Client-Doku), `66e0e96` (Shim-Fix), `c635dd7` (Minidump), `8ad8d2b` (rr-E2E), `942e188` (Output-Budget), `0c57f01`/`df007c4`/`58186c9` (Benchmarks), `4699f73` (Spawn-Normalisierung), `e1c9ee1` (Doku-Sync)
+- **P4:** `88ba4e1` (CI-Timeouts), `7d5a15b` (Dependencies/Pins), `ab8f592` (Pack-Gate), `1303177` (Release-Metadaten), `399e9a6` (n-4-Fix), `5d6e803` (Doku-Follow-up)
+
+### Release-Status:
+
+**Lokal vorbereitet** — Version 0.20.0 in allen sechs Feldern konsistent, CHANGELOG + RELEASE-0.20.0.md aktuell, Tarball-Install + Handshake verifiziert, alle Gates grün (446/435/0/11, Exit 0). CI-Verifizierung steht bis zum Push aus; Tag/Publish = P4.07 nach expliziter Maintainer-Freigabe.
+
+### Nächste konkrete Aktion:
+
+Maintainer-Freigabe für P4.07: Branch `roadmap/v0.20.0` pushen + PR → CI-Grün-Lauf (inkl. Ubuntu-Coverage-Job und der drei Linux-only-Tests) → Merge/Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → smoke-Test des veröffentlichten Artefakts.
+
+---
