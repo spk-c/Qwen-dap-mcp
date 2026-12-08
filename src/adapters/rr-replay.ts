@@ -40,10 +40,12 @@ export class ManagedRrReplay {
     port?: number;
     rr?: ReturnType<typeof buildRrReplayPlan>['rr'];
     startedAt?: string;
+    readyConfirmed = false;
     status() {
         const child = this.child;
         return {
             running: Boolean(child && !hasExited(child)),
+            readyConfirmed: this.readyConfirmed,
             ...(child?.pid ? { pid: child.pid } : {}),
             ...(this.traceDir ? { traceDir: this.traceDir } : {}),
             ...(this.port ? { port: this.port } : {}),
@@ -62,6 +64,7 @@ export class ManagedRrReplay {
             ...(options.rrPath ? { rrPath: options.rrPath } : {}),
         });
         this.stderrLines = [];
+        this.readyConfirmed = false;
         this.traceDir = plan.traceDir;
         this.port = options.port;
         this.rr = plan.rr;
@@ -97,6 +100,12 @@ export class ManagedRrReplay {
             };
             const onError = (error: Error) => {
                 cleanup();
+                // A spawn error emits no exit event, so the child would otherwise
+                // stay a zombie (exitCode/signalCode null) that blocks the next
+                // start() with "already running" even though no process exists.
+                if (this.child === child) {
+                    this.child = undefined;
+                }
                 const hint = spawnFailureHint(error);
                 reject(new DapError(`Failed to start rr replay: ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error }));
             };
@@ -114,10 +123,13 @@ export class ManagedRrReplay {
                 const detail = child.signalCode ? `signal ${child.signalCode}` : `exit code ${String(child.exitCode)}`;
                 throw new DapError(`rr replay exited before debugger attach (${detail}). stderr: ${this.stderrLines.slice(-10).join(' | ')}`);
             }
-            if (this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line)))
+            if (this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line))) {
+                this.readyConfirmed = true;
                 break;
-            // The readiness wait is bounded solely by readyTimeoutMs so a slow
-            // adapter is not reported ready before it can actually listen.
+            }
+            // The readiness wait is bounded solely by readyTimeoutMs; when the
+            // pattern never arrives, status() reports readyConfirmed=false so a
+            // silent adapter is not claimed ready before it can actually listen.
             await delay(100);
         }
         return this.status();

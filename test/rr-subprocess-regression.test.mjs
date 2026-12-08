@@ -82,6 +82,8 @@ test('managed replay readiness waits for the configured timeout instead of a fix
     try {
       const started = await managed.start({rrPath:rr,traceDir:trace,port:28362,readyTimeoutMs:1000});
       assert.equal(started.running,true);
+      assert.equal(started.readyConfirmed,true,
+        'the readiness pattern was observed, so the status may confirm it (N-2)');
       assert.ok(started.stderrTail.some(line=>/Waiting for GDB/.test(line)),
         'a slow adapter must not be reported ready before it can actually listen');
     } finally {
@@ -98,6 +100,8 @@ test('managed replay readiness stays bounded by readyTimeoutMs when the adapter 
     try {
       const started = await managed.start({rrPath:rr,traceDir:trace,port:28363,readyTimeoutMs:250});
       assert.equal(started.running,true);
+      assert.equal(started.readyConfirmed,false,
+        'a silent adapter times out unconfirmed and must say so (N-2)');
       assert.deepEqual(started.stderrTail,[],'the configured timeout bounds the wait, it is not the removed 750 ms ceiling');
     } finally {
       const stopped = await managed.stop();

@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { runWithDapOperationContext } from '../dap/operation-context.js';
 import { analyzeKnownApiCall, analyzeStackIntegrity, buildBreakpointPlan, buildFailureHypotheses, crashFingerprintsV2, } from '../diagnostics/runtime-v2.js';
 import { traceValue, findObservedValue } from './value-tracing.js';
 import { DEBUG_SESSION_CONTROL_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
@@ -226,16 +227,12 @@ function sampleSignature(snapshot) {
     };
 }
 function latestTerminalEvent(session, afterSeq) {
-    const terminal = [...session.connection.recentEvents]
-        .reverse()
-        .find((record) => record.seq > afterSeq && (record.event === 'exited' || record.event === 'terminated'));
-    if (!terminal)
+    // The sticky tracker survives the 200-event history cap, so an output
+    // flood cannot push a terminal event out from under the probe.
+    const terminal = session.connection.latestTerminalEvent;
+    if (terminal === undefined || terminal.seq <= afterSeq)
         return undefined;
-    const exitCode = terminal.body?.exitCode;
-    return {
-        event: terminal.event,
-        ...(typeof exitCode === 'number' ? { exitCode } : {}),
-    };
+    return terminal;
 }
 export async function progressProbe(session, options) {
     return session.runExclusiveLifecycle('progress probe', async () => {
@@ -243,89 +240,98 @@ export async function progressProbe(session, options) {
             throw new Error('debug_progress_probe requires a live target; frozen dumps cannot demonstrate forward progress.');
         const samples = options.samples ?? 4;
         const intervalMs = options.intervalMs ?? 250;
-        const captures = [];
-        let terminalEvent;
-        let pauseFailure;
-        for (let index = 0; index < samples; index += 1) {
-            const snapshot = await session.runtimeSnapshot({
-                ...(options.threadId ? { threadId: options.threadId } : {}),
-                stackLevels: 8,
-                maxVariablesPerScope: 20,
-                includeDisassembly: false,
-                includeModules: false,
-                includeExceptionInfo: false,
-            });
-            captures.push({
-                index: index + 1,
-                signature: sampleSignature(snapshot),
-                topFrames: snapshot.stack.slice(0, 5).map((frame) => ({
-                    name: frame.name,
-                    ...(frame.source?.path || frame.source?.name ? { source: frame.source?.path ?? frame.source?.name } : {}),
-                    line: frame.line,
-                })),
-            });
-            if (index === samples - 1)
-                break;
-            const lastEventSeq = session.connection.recentEvents.at(-1)?.seq ?? 0;
-            await session.continueExecution(snapshot.thread.id, false, Math.max(1000, intervalMs * 4));
-            await new Promise((resolve) => setTimeout(resolve, intervalMs));
-            terminalEvent = latestTerminalEvent(session, lastEventSeq);
-            if (terminalEvent)
-                break;
-            const threads = await session.threads();
-            const preferred = threads.find((thread) => thread.id === snapshot.thread.id) ?? threads[0];
-            if (!preferred) {
+        const resumeBudgetMs = Math.max(1000, intervalMs * 4);
+        // Aggregate deadline for the whole probe: every sample consumes at most
+        // two resume/pause waits plus its interval, and the snapshot/thread
+        // reads are bounded by the request timeout, so the run ends at a
+        // bounded time instead of spending each timeout freely.
+        const aggregateTimeoutMs = samples * (2 * resumeBudgetMs + intervalMs + 2 * (session.requestTimeoutMs ?? 15_000));
+        return runWithDapOperationContext({ label: 'progress-probe', timeoutMs: aggregateTimeoutMs }, async (operation) => {
+            const captures = [];
+            let terminalEvent;
+            let pauseFailure;
+            for (let index = 0; index < samples; index += 1) {
+                operation.throwIfAborted();
+                const snapshot = await session.runtimeSnapshot({
+                    ...(options.threadId ? { threadId: options.threadId } : {}),
+                    stackLevels: 8,
+                    maxVariablesPerScope: 20,
+                    includeDisassembly: false,
+                    includeModules: false,
+                    includeExceptionInfo: false,
+                });
+                captures.push({
+                    index: index + 1,
+                    signature: sampleSignature(snapshot),
+                    topFrames: snapshot.stack.slice(0, 5).map((frame) => ({
+                        name: frame.name,
+                        ...(frame.source?.path || frame.source?.name ? { source: frame.source?.path ?? frame.source?.name } : {}),
+                        line: frame.line,
+                    })),
+                });
+                if (index === samples - 1)
+                    break;
+                const lastEventSeq = session.connection.recentEvents.at(-1)?.seq ?? 0;
+                await session.continueExecution(snapshot.thread.id, false, operation.remainingMs(resumeBudgetMs));
+                await new Promise((resolve) => setTimeout(resolve, intervalMs));
                 terminalEvent = latestTerminalEvent(session, lastEventSeq);
-                if (!terminalEvent)
-                    throw new Error('Target exposed no thread to pause during progress probing.');
-                break;
+                if (terminalEvent)
+                    break;
+                const threads = await session.threads();
+                const preferred = threads.find((thread) => thread.id === snapshot.thread.id) ?? threads[0];
+                if (!preferred) {
+                    terminalEvent = latestTerminalEvent(session, lastEventSeq);
+                    if (!terminalEvent)
+                        throw new Error('Target exposed no thread to pause during progress probing.');
+                    break;
+                }
+                try {
+                    await session.pause(preferred.id, true, operation.remainingMs(resumeBudgetMs));
+                }
+                catch (error) {
+                    terminalEvent = latestTerminalEvent(session, lastEventSeq);
+                    if (!terminalEvent)
+                        pauseFailure = error instanceof Error ? error.message : String(error);
+                }
             }
-            try {
-                await session.pause(preferred.id, true, Math.max(1000, intervalMs * 4));
-            }
-            catch (error) {
-                terminalEvent = latestTerminalEvent(session, lastEventSeq);
-                if (!terminalEvent)
-                    pauseFailure = error instanceof Error ? error.message : String(error);
-            }
-        }
-        const keys = captures.map(({ signature }) => JSON.stringify(signature));
-        const unique = new Set(keys);
-        const sameFrame = new Set(captures.map(({ signature }) => `${signature.frame}|${signature.source ?? ''}|${signature.line}`)).size === 1;
-        const instructionValues = captures.map(({ signature }) => signature.instruction).filter(Boolean);
-        const uniqueInstructions = new Set(instructionValues);
-        let classification = 'forward-progress-observed';
-        if (terminalEvent?.event === 'exited')
-            classification = 'target-exited';
-        else if (terminalEvent)
-            classification = 'target-terminated';
-        else if (pauseFailure)
-            classification = 'pause-failed';
-        else if (unique.size === 1)
-            classification = 'no-observed-progress';
-        else if (sameFrame && instructionValues.length >= 2 && uniqueInstructions.size <= 3)
-            classification = 'probable-busy-loop';
-        else if (sameFrame)
-            classification = 'same-frame-progress';
-        return {
-            classification,
-            ...(terminalEvent ? { terminalEvent } : {}),
-            ...(pauseFailure ? { pauseFailure } : {}),
-            samples,
-            intervalMs,
-            captures,
-            evidence: {
-                uniqueSampleSignatures: unique.size,
-                sameSourceFrameAcrossSamples: sameFrame,
-                uniqueInstructionPointers: uniqueInstructions.size,
-            },
-            limitations: [
-                'Sampling perturbs scheduling because the debugger resumes and pauses the target.',
-                'Repeated program counters are consistent with a spin/busy loop but do not prove lack of useful work.',
-                'Observed movement between samples demonstrates execution movement, not necessarily application-level progress.',
-            ],
-            status: session.snapshot(),
-        };
+            const keys = captures.map(({ signature }) => JSON.stringify(signature));
+            const unique = new Set(keys);
+            const sameFrame = new Set(captures.map(({ signature }) => `${signature.frame}|${signature.source ?? ''}|${signature.line}`)).size === 1;
+            const instructionValues = captures.map(({ signature }) => signature.instruction).filter(Boolean);
+            const uniqueInstructions = new Set(instructionValues);
+            let classification = 'forward-progress-observed';
+            if (terminalEvent?.event === 'exited')
+                classification = 'target-exited';
+            else if (terminalEvent)
+                classification = 'target-terminated';
+            else if (pauseFailure)
+                classification = 'pause-failed';
+            else if (unique.size === 1)
+                classification = 'no-observed-progress';
+            else if (sameFrame && instructionValues.length >= 2 && uniqueInstructions.size <= 3)
+                classification = 'probable-busy-loop';
+            else if (sameFrame)
+                classification = 'same-frame-progress';
+            return {
+                classification,
+                ...(terminalEvent ? { terminalEvent } : {}),
+                ...(pauseFailure ? { pauseFailure } : {}),
+                samples,
+                intervalMs,
+                captures,
+                evidence: {
+                    uniqueSampleSignatures: unique.size,
+                    sameSourceFrameAcrossSamples: sameFrame,
+                    uniqueInstructionPointers: uniqueInstructions.size,
+                },
+                limitations: [
+                    'Sampling perturbs scheduling because the debugger resumes and pauses the target.',
+                    'Repeated program counters are consistent with a spin/busy loop but do not prove lack of useful work.',
+                    'Observed movement between samples demonstrates execution movement, not necessarily application-level progress.',
+                ],
+                status: session.snapshot(),
+            };
+        });
     });
 }
 export async function causalTrace(session, options) {

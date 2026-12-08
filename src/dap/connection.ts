@@ -75,6 +75,10 @@ export class DapConnection extends EventEmitter {
     transportGeneration = 0;
     pending = new Map<number, PendingRequest>();
     eventHistory: RecentEvent[] = [];
+    // Sticky terminal marker: the bounded event history can trim an
+    // exited/terminated event away during an output flood, but sampling
+    // loops must still see that the target ended.
+    lastTerminalEvent?: { seq: number; event: 'exited' | 'terminated'; exitCode?: number };
     reverseRequestHistory: ReverseRequestRecord[] = [];
     stderrLines: string[] = [];
     requestPolicy: RequestPolicy;
@@ -105,6 +109,9 @@ export class DapConnection extends EventEmitter {
     get recentEvents() {
         return this.eventHistory;
     }
+    get latestTerminalEvent() {
+        return this.lastTerminalEvent;
+    }
     get recentStderr() {
         return this.stderrLines;
     }
@@ -122,6 +129,7 @@ export class DapConnection extends EventEmitter {
         this.buffer = Buffer.alloc(0);
         this.nextSeq = 1;
         this.eventHistory.length = 0;
+        this.lastTerminalEvent = undefined;
         this.reverseRequestHistory.length = 0;
         this.stderrLines.length = 0;
         // Windows raises EFTYPE when spawning a .mjs/.js file directly and
@@ -544,6 +552,14 @@ export class DapConnection extends EventEmitter {
             this.eventHistory.push(record);
             if (this.eventHistory.length > MAX_EVENT_HISTORY) {
                 this.eventHistory.splice(0, this.eventHistory.length - MAX_EVENT_HISTORY);
+            }
+            if (event.event === 'exited' || event.event === 'terminated') {
+                const exitCode = (event.body as { exitCode?: unknown } | undefined)?.exitCode;
+                this.lastTerminalEvent = {
+                    seq: record.seq,
+                    event: event.event,
+                    ...(typeof exitCode === 'number' ? { exitCode } : {}),
+                };
             }
             this.emit('event', event);
             this.emit(`event:${event.event}`, event);

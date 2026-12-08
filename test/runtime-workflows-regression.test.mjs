@@ -15,7 +15,15 @@ function mockProbeSession({ exitOnContinue = true, pauseError } = {}) {
     let nextSeq = 2;
     let snapshotCount = 0;
     return {
-        connection: { get recentEvents() { return events; } },
+        connection: {
+            get recentEvents() { return events; },
+            get latestTerminalEvent() {
+                const terminal = [...events].reverse().find((record) => record.event === 'exited' || record.event === 'terminated');
+                if (!terminal) return undefined;
+                const exitCode = terminal.body?.exitCode;
+                return { seq: terminal.seq, event: terminal.event, ...(typeof exitCode === 'number' ? { exitCode } : {}) };
+            },
+        },
         isPostmortem: () => false,
         async runExclusiveLifecycle(_name, fn) { return fn(); },
         async runtimeSnapshot() {
@@ -64,6 +72,41 @@ test('F-37: a non-terminal pause failure is reported instead of discarding the p
     assert.equal(result.classification, 'pause-failed');
     assert.equal(result.pauseFailure, 'pause timed out');
     assert.ok(result.captures.length >= 1, 'collected samples stay valid evidence');
+});
+
+test('N-5: the progress probe aborts at its aggregate deadline instead of spending every request timeout', async () => {
+    const events = [{ seq: 1, receivedAt: '2026-12-08T00:00:00.000Z', event: 'output', body: { output: 'baseline' } }];
+    const session = {
+        requestTimeoutMs: 1,
+        connection: { get recentEvents() { return events; }, get latestTerminalEvent() { return undefined; } },
+        isPostmortem: () => false,
+        async runExclusiveLifecycle(_name, fn) { return fn(); },
+        async runtimeSnapshot() {
+            return {
+                thread: { id: 1, name: 'main' },
+                frame: { id: 10, name: 'work', line: 5, source: { path: '/proj/work.cpp' }, instructionPointerReference: '0x1000' },
+                stack: [],
+                locals: [],
+                registers: [],
+                disassembly: [],
+                modules: [],
+            };
+        },
+        async continueExecution() {
+            // One resume overruns the whole aggregate budget below.
+            await new Promise((resolve) => setTimeout(resolve, 4200));
+            return { response: {} };
+        },
+        async threads() { return [{ id: 1, name: 'main' }]; },
+        async pause() { return { response: {} }; },
+        snapshot() {
+            return { adapterRunning: true, adapterId: 'lldb', postmortem: false, recentEvents: events.slice(-25), recentAdapterStderr: [] };
+        },
+    };
+    // Aggregate = 2 samples × (2 × 1000 ms resume budget + 25 ms interval + 2 × 1 ms read
+    // budget) = 4054 ms; the single 4200 ms resume exhausts it and the next iteration aborts.
+    await assert.rejects(() => progressProbe(session, { samples: 2, intervalMs: 25 }),
+        /deadline exceeded for progress-probe/);
 });
 
 // ---------------------------------------------------------------------------

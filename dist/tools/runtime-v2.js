@@ -16,6 +16,7 @@ import { resolveExistingDirectory } from '../local-path.js';
 import { securityProfileSnapshot } from '../security-profile.js';
 import { analyzeAbiArguments, buildCrashReport, detectMemoryHazards, parseSanitizerEvidence, } from './advanced-runtime.js';
 import { debugAdapterDoctorOutputSchema, debugAdaptiveEvidenceOutputSchema, debugCppObjectOutputSchema, debugCrashFamiliesOutputSchema, debugDumpBatchOutputSchema, debugEvidenceBundleOutputSchema, debugLifetimeTraceOutputSchema, debugSymbolDoctorOutputSchema, debugThreadTimelineOutputSchema, debugTimeTravelOutputSchema, structuredResult, } from './agent-output.js';
+import { decodeBase64Strict } from './register-debug-tools.js';
 import { openDump } from './register-dump-tools.js';
 import { findObservedValue, traceValue } from './value-tracing.js';
 import { DEBUG_SESSION_CONTROL_ANNOTATIONS, LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
@@ -57,7 +58,7 @@ function pointerSize(snapshot) {
 function decodeMemory(data) {
     if (!data)
         return Buffer.alloc(0);
-    return Buffer.from(data.replace(/\s+/g, ''), 'base64');
+    return decodeBase64Strict(data);
 }
 async function reverseLifetime(session, name, steps, timeoutMs) {
     return runWithDapOperationContext({ label: `reverse-lifetime:${name}`, timeoutMs }, async (operation) => {
@@ -86,11 +87,18 @@ async function reverseLifetime(session, name, steps, timeoutMs) {
 async function captureTimeline(session, options) {
     if (session.isPostmortem())
         throw new DapError('Thread timeline sampling requires a live target.');
-    return session.runExclusiveLifecycle('thread timeline', async () => {
+    const resumeBudgetMs = Math.max(5000, options.intervalMs * 4);
+    // Aggregate deadline for the whole sampling run: every sample consumes at
+    // most two resume/pause waits plus its interval and the thread-list reads,
+    // so the run ends at a bounded time instead of spending each timeout freely.
+    const aggregateTimeoutMs = options.samples * (2 * resumeBudgetMs + options.intervalMs
+        + 2 * (session.requestTimeoutMs ?? 15_000));
+    return session.runExclusiveLifecycle('thread timeline', () => runWithDapOperationContext({ label: 'thread-timeline', timeoutMs: aggregateTimeoutMs }, async (operation) => {
         const observations = [];
         let stopReason = 'sample-budget';
         let pauseFailure;
         for (let sample = 1; sample <= options.samples; sample += 1) {
+            operation.throwIfAborted();
             const threads = (await session.threads()).slice(0, options.maxThreads);
             for (const thread of threads) {
                 let stack = [];
@@ -123,36 +131,22 @@ async function captureTimeline(session, options) {
             // snapshot().recentEvents is capped at 25, so once the history is
             // full a length-based slice always returns [].
             const lastEventSeq = session.connection.recentEvents.at(-1)?.seq ?? 0;
-            await session.continueExecution(resumeThread.id, false, Math.max(5000, options.intervalMs * 4));
+            await session.continueExecution(resumeThread.id, false, operation.remainingMs(resumeBudgetMs));
             await new Promise((resolve) => setTimeout(resolve, options.intervalMs));
-            const eventsAfterResume = session.connection.recentEvents.filter((record) => record.seq > lastEventSeq);
-            const terminal = [...eventsAfterResume].reverse().find((record) => {
-                const event = record.event;
-                return event === 'exited' || event === 'terminated';
-            });
-            if (terminal?.event === 'exited') {
-                stopReason = 'target-exited';
-                break;
-            }
-            if (terminal?.event === 'terminated') {
-                stopReason = 'target-terminated';
+            // The sticky tracker survives the 200-event history cap, so an
+            // output flood cannot push the terminal event out of the diff.
+            const terminal = session.connection.latestTerminalEvent;
+            if (terminal && terminal.seq > lastEventSeq) {
+                stopReason = terminal.event === 'exited' ? 'target-exited' : 'target-terminated';
                 break;
             }
             try {
-                await session.pause(resumeThread.id, true, Math.max(5000, options.intervalMs * 4));
+                await session.pause(resumeThread.id, true, operation.remainingMs(resumeBudgetMs));
             }
             catch (error) {
-                const recent = session.connection.recentEvents.filter((record) => record.seq > lastEventSeq);
-                const lateTerminal = [...recent].reverse().find((record) => {
-                    const event = record.event;
-                    return event === 'exited' || event === 'terminated';
-                });
-                if (lateTerminal?.event === 'exited') {
-                    stopReason = 'target-exited';
-                    break;
-                }
-                if (lateTerminal?.event === 'terminated') {
-                    stopReason = 'target-terminated';
+                const lateTerminal = session.connection.latestTerminalEvent;
+                if (lateTerminal && lateTerminal.seq > lastEventSeq) {
+                    stopReason = lateTerminal.event === 'exited' ? 'target-exited' : 'target-terminated';
                     break;
                 }
                 // A pause failure ends the sampling loop, but the observations
@@ -185,7 +179,7 @@ async function captureTimeline(session, options) {
             completeSampleBudget: stopReason === 'sample-budget',
             status: session.snapshot(),
         };
-    });
+    }));
 }
 function installedAdapter(name, fn) {
     try {

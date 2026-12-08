@@ -63,7 +63,7 @@ function wrapStructured(handler) {
         }
     };
 }
-function decodeBase64Strict(data) {
+export function decodeBase64Strict(data) {
     const compact = data.replace(/\s+/g, '');
     if (compact.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
         throw new DapError('DAP readMemory returned malformed base64 data');

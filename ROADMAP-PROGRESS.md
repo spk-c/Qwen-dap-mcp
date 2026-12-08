@@ -626,11 +626,47 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 
 - **Bilanz:** 14 vor-Audit-Fixes (P0.04, davon F-10/F-11/F-12 mit korrigierter Zuordnung) + 1 bereinigt (F-29) + 33 in P1.01–P1.12 und P2.01–P2.05 gefixt = **48/48**; alle vier SUSPECTED-IDs (F-36/F-40/F-44/F-46) wurden vor dem Fix durch rote Tests reproduziert und danach grün.
 - **Testverifikation der Matrix-Zuordnungen (grep-Belege):** F-16 → `intelligent-diagnosis-regression.test.mjs` (exact-address/address-span/nearest-address/UNC), F-19 → `runtime-v2-regression.test.mjs` (multi-segment ranges, BigInt exakt), F-42 → `tool-lifecycle-regression.test.mjs` (`replacedSession`), F-23/F-32 → `resource-timeout-contract-regression.test.mjs` (closeAll-Ergebnisse, requestTimeoutMs-Vertrag), F-34 → `rr-subprocess-regression.test.mjs` (Zeilen 126/143/164), F-20/F-25/F-26/F-27/F-28/F-48 → `evidence-import.test.mjs`.
-- **Re-Audit (frischer Blick):** siehe Unterabschnitt unten.
+- **Re-Audit (frischer Blick):** abgeschlossen — vollständiger Bericht im Unterabschnitt „P2.06 Re-Audit" unten; Ergebnis: Matrix hält 48/48, fünf neue Befunde N-1 bis N-5 (1× P2, 4× P3), keine offenen P0/P1.
 - **Testkommando/Ergebnis:** keine Code-Änderungen in P2.06 (Gate der letzten Quelle: `npm run check` @ `a17f0b9` → 340 Tests, 331 pass, 0 fail, 9 skip, Exit 0); Matrix-Verifikation per `git --no-pager log` + grep über `test/`.
 - **Exit-Code:** 0
 - **Plattform:** win32
 - **Offene Risiken:** keine; alle 48 IDs haben Commit+Test oder dokumentierte Bereinigung, keine P1/P2-Risiken ungeklärt.
+
+---
+
+#### P2.06 Re-Audit (frischer Blick)
+
+- **Methode:** Fresh-Eyes-Statik-Review (read-only, `read_file`/`grep_search`) aller 43 Module in `src/dap`, `src/tools`, `src/adapters`, `src/diagnostics` plus der Wurzelmodule `remote-endpoint.ts`/`local-path.ts`; Fix-Fenster `48bd154..a17f0b9`; Matrix-Abgleich per grep über `test/` und dieses Journal. Kein Build/Testlauf im Agenten (reine Inspektion); alle Zeilenangaben direkt im Code verifiziert.
+- **Matrix-Verifikation:** F-1–F-48 hält **48/48** — 47 IDs mit Commit + Regressionstest (u. a. F-1 `48bd154`, F-12 `a5becf0`, F-18 `ef5d9c0`; F-36/F-40/F-44/F-46 rot reproduziert vor dem Fix), F-29 bereinigt verifiziert (alle 5 Junk-Dateien weg, keine junk-getrackten Dateien). **Kein BLOCKED, keine Lücke.**
+- **Verifizierte Nicht-Probleme (unabhängig bestätigt):** Die fünf jüngsten Fixes sind sound — F-37 seq-Filterung (`advanced-runtime.ts:240, 281-299`, Re-Check nach pause-Fehlschlag, Terminal vor `pause-failed`), F-38 Truncation-Reporting (`hang-diagnostics.ts:353-355, 434-446`), F-39 Aggregate-Deadline (`runtime-v2.ts:67`), F-40 Event-Thread-Pinning (`value-tracing.ts:58-60, 80`), Operation-Context-Skew/Clamps (`operation-context.ts:3, 33, 65, 71-75`). Zusätzlich unauffällig: Timer-/Listener-Cleanup in allen Wait-Pfaden, unhandled rejections (`void …catch`), doppeltes `adapterExit` (Generierungs-Guard), GDB-Deferred-Launch, 16MiB-Framing, HOL-Guard-Fail-Closed, Remote-Allowlist, Discovery/Version-Parsing. **src/diagnostics: keine neuen Befunde** (Fingerprints v2, F-47-Budget-Split, Zyklus-State-Machine, Pointer-Provenance, Deadlock-Heuristik, Pfad-/Adress-Parsing).
+- **Neue Befunde jenseits der Matrix:**
+
+| ID | Sev | Datei:Zeile | Befund | Status |
+|---|---|---|---|---|
+| N-1 | **P2** | `src/adapters/rr-replay.ts:76, 91-101, 57` | Spawn-`error` (ENOENT/EACCES) lässt `this.child` als Zombie stehen (`hasExited()` bleibt `false`, kein `exit`-Event); nächster `start()` wirft fälschlich „already running"; Aufrufer `runtime-v2.ts:267` außerhalb try/catch | gefixt (als F-49, siehe Nachzügler-Unterschnitt unten) |
+| N-2 | P3 | `src/adapters/rr-replay.ts:104-115` | Ready-Loop endet nach `readyTimeoutMs` natürlich; `status()` meldet `running: true` unbestätigt (Widerspruch Kommentar `:111-112`) | gefixt (`readyConfirmed`-Flag) |
+| N-3 | P3 | `src/tools/runtime-v2.ts:61-65` | `decodeMemory` nutzt lenient `Buffer.from(…, 'base64')` statt `decodeBase64Strict` (`register-debug-tools.ts:76`) — malformed Adapter-Base64 verschwindet stillschweigend | gefixt (geteilter Strict-Decoder) |
+| N-4 | P3 | `src/dap/request-policy.ts:29` + `src/adapters/codelldb-dump.ts:21` | `\$`-Escaping (LLDB-korrekt) passt nicht in die Inspect-only-Allowlist-Regex (`\\["\\]`) → `$`-Pfade im inspect-only-Mode abgelehnt (fail-closed) | gefixt (Escape-Klasse erweitert) |
+| N-5 | P3 | `src/tools/advanced-runtime.ts:281-299` (`progressProbe`); `src/tools/runtime-v2.ts:97` (`captureTimeline`) | Kein aggregierter Operation-Context-Deadline (Worst Case ≈ samples × timeout, ~400 s); Sekundäreffekt: >200 Events können `exited` aus der gedeckelten Historie drängen → `pause-failed` statt `target-exited` | gefixt (Aggregate-Deadline + Sticky-Terminal-Tracker) |
+
+- **RC-Einschätzung des Audit-Agenten:** „Release-tauglich" — keine offenen P0/P1; N-1 mit Regressionstest vor/rc-nach fixen (als F-49 aufnehmen), N-2 bis N-5 als Nachzügler-Commit, danach `npm run check` als finales Gate.
+
+#### N-1 bis N-5 — Nachzügler-Fixes aus dem Re-Audit (2026-12-08)
+
+- **Status:** abgeschlossen
+- **Auftrag:** Alle fünf Re-Audit-Befunde fixen, Regressionstests verankern, finales Gate (`npm run check`).
+- **Änderungen:**
+  - **N-1 (P2, = F-49):** `src/adapters/rr-replay.ts` — der Spawn-`error`-Handler räumt `this.child` ab, solange es noch dasselbe Kind ist. Ein ENOENT/EACCES-Spawn lässt keinen Zombie mehr zurück (`exitCode`/`signalCode` bleiben `null`, kein `exit`-Event), der den nächsten `start()` fälschlich mit „already running" blockiert.
+  - **N-2 (P3):** `readyConfirmed`-Flag in `ManagedRrReplay` — bei `start()` zurückgesetzt, auf `true` gesetzt, sobald das Readiness-Muster observed wird; `status()` meldet den Wert. Ein stiller Adapter meldet sich nicht mehr unbestätigt bereit.
+  - **N-3 (P3):** `decodeBase64Strict` aus `src/tools/register-debug-tools.ts` exportiert und in `decodeMemory` (`src/tools/runtime-v2.ts`) verwendet — malformed Adapter-Base64 (`Länge % 4 === 1`, ungültige Zeichen, überzählige Padding) wirft jetzt eine `DapError` statt Bytes stillschweigend zu verlieren; `formatMemoryResult` teilt denselben Strict-Pfad.
+  - **N-4 (P3):** `CODELLDB_DUMP_COMMAND` in `src/dap/request-policy.ts` — die Escape-Klasse akzeptiert jetzt `\$` (wie `quoteLldbPath()` es für LLDB-Variablenersetzung emittiert) in beiden Quote-Gruppen; unbekannte Escapes (`\b`), Suffix-Junk und Steuerzeichen bleiben fail-closed abgelehnt.
+  - **N-5 (P3):** `progressProbe` (`src/tools/advanced-runtime.ts`) und `captureTimeline` (`src/tools/runtime-v2.ts`) laufen in `runWithDapOperationContext` mit aggregiertem Deadline (samples × (2 × Resume-Budget + Intervall + 2 × Request-Timeout)); Continue/Pause-Timeouts über `operation.remainingMs()` geklemmt, `throwIfAborted()` pro Iteration. Sekundäreffekt behoben: neuer Sticky-Tracker `DapConnection.lastTerminalEvent` hält `exited`/`terminated` über das 200-Events-Limit hinaus — ein Output-Flood kann das Terminal-Event nicht mehr aus der Historie drängen (korrektes `target-exited` statt `pause-failed`); beide Sampling-Schleifen lesen den Tracker statt der gedeckelten Historie.
+- **Tests:** Neu: `test/rr-replay-spawn-error-regression.test.mjs` (N-1/F-49: Cross-Platform-Guard verankert den Zombie-State + Linux-E2E mit verschwundener Fixture), `test/strict-base64-memory-regression.test.mjs` (N-3: Strict-Decoder-Grenzfälle + `debug_cpp_object` End-to-End). Erweitert: `test/rr-subprocess-regression.test.mjs` (N-2: `readyConfirmed`-Assertions in beiden Readiness-Pfaden), `test/security.test.mjs` (N-4: Dollar-Escapes + generierte `$`-Pfad-Konfiguration + Fail-Closed-Kontrollen), `test/runtime-workflows-regression.test.mjs` (N-5: Probe bricht an der aggregierten Deadline ab), `test/thread-timeline-regression.test.mjs` (N-5: Sticky-Tracker über dem Cap, Timeout-Clamps, direkter `DapConnection`-Tracker-Test mit 250-Event-Flood und echtem Adapter-Prozess).
+- **Testkommando/Ergebnis:** Ziel-Suiten `node --test test/strict-base64-memory-regression.test.mjs test/security.test.mjs test/runtime-workflows-regression.test.mjs test/thread-timeline-regression.test.mjs` → 24/24 pass (erster Lauf: 1 Race im direkten Tracker-Test, behoben durch deterministisches Warten auf den vollständigen Flood). Finales Gate `npm run check` → **445 Tests, 434 pass, 0 fail, 11 skip**, 52 Module, 0 Strict-Diagnosen, Docs-/Package-Checks grün.
+- **Commit:** wird im Docs-Follow-up nachgetragen (`fix(adapters,dap,tools): resolve re-audit findings N-1 through N-5`)
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Keine neuen. Der N-1-E2E-Test läuft nur unter Linux (CI-Plattformen decken das ab); der Cross-Platform-Guard verankert den Zombie-State zusätzlich auf allen Plattformen.
 
 ---
 

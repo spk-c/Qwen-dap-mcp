@@ -73,7 +73,7 @@ function wrapStructured<T>(handler: (args: T) => Promise<unknown>) {
         }
     };
 }
-function decodeBase64Strict(data: string): Buffer {
+export function decodeBase64Strict(data: string): Buffer {
     const compact = data.replace(/\s+/g, '');
     if (compact.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
         throw new DapError('DAP readMemory returned malformed base64 data');
