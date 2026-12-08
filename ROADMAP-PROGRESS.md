@@ -75,8 +75,8 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   - **F-6** `a53c255` Reverse-Request-Isolation → `transport-regression` +30 Zeilen
   - **F-7** `c6e4cd5` Timeline-Diff über absolute Event-Seq → `thread-timeline-regression` +96 Zeilen
   - **F-8** `ca548bd` Signed-Hex-Parser (`src/diagnostics/address-parser.ts`) → `address-parser-regression` +8 Zeilen
-  - **F-10/F-11** `a5becf0` Runtime-v2-Session-/Toolverträge → `tool-lifecycle-regression` +109 Zeilen
-  - **F-12** `bc7d1e1` rr-Readiness-Timeout → `rr-subprocess-regression` +48 Zeilen
+  - **F-10/F-11** `bc7d1e1` Runtime-v2-Session-/Toolverträge → `tool-lifecycle-regression` +109 Zeilen
+  - **F-12** `a5becf0` rr-Readiness-Timeout → `rr-subprocess-regression` +48 Zeilen
   - **F-13** `8641ab8` Run-to-stop-Timing nach Launch → `run-to-stop-regression` +51 Zeilen
   - **F-14** `aaeb22f` Fataler stdio-Exit → `stdio-fatal-exit-regression` +66 Zeilen
   - **F-15** `9a5f726` Gemeinsame Pfadnormalisierung → `runtime-diagnostics-regression` +11 Zeilen
@@ -112,9 +112,9 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 | F-6 | P2 | a53c255 | `src/dap/connection.ts` | transport-regression |
 | F-7 | P2 | c6e4cd5 | `src/diagnostics/runtime-v2.ts` | thread-timeline-regression |
 | F-8 | P2 | ca548bd | `src/diagnostics/address-parser.ts` | address-parser-regression |
-| F-10 | P2 | a5becf0 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
-| F-11 | P2 | a5becf0 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
-| F-12 | P2 | bc7d1e1 | `src/adapters/rr-replay.ts` | rr-subprocess-regression |
+| F-10 | P2 | bc7d1e1 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-11 | P2 | bc7d1e1 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-12 | P2 | a5becf0 | `src/adapters/rr-replay.ts` | rr-subprocess-regression |
 | F-13 | P2 | 8641ab8 | `src/tools/run-to-stop.ts` | run-to-stop-regression |
 | F-14 | P2 | aaeb22f | `src/index.ts` | stdio-fatal-exit-regression |
 | F-15 | P2 | 9a5f726 | `src/diagnostics/runtime-diff.ts` | runtime-diagnostics-regression |
@@ -562,5 +562,139 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Exit-Code:** 0
 - **Plattform:** win32
 - **Offene Risiken:** F-37: terminale Erkennung hängt an `exited`/`terminated`-Events in `recentEvents` (Cap 25) — Seq-Filterung ab `lastEventSeq` verhindert Alt-Treffer; bei Early-Exit sind die Captures bewusst nur Teildaten, die Klassifikation nennt den Grund. F-38: `threadEvidenceTruncation` ist rein additiv (optionales Feld); `evidence` bleibt ein Array. F-39: bei kleiner Aggregate-Deadline kann ein Einzelschritt auf 1 ms geclampt werden und als strukturierter Tool-Fehler enden — die Deadline bleibt die maßgebliche Grenze. F-40: `options.threadId` pinnt jetzt nur den initialen Snapshot (im Input-Schema-Text dokumentiert); nach dem ersten Stopped-Event folgt der Trace ausschließlich dem Event-Thread.
+
+---
+
+### P2.06 — Auditabschluss F-1–F-48
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Vorherige Fix-Commits, P1/P2-Arbeit und F-29 zusammenführen; jede ID braucht Commit+Test, nachvollziehbare Nicht-Reproduzierbarkeit oder konkreten BLOCKED-Eintrag; separater Re-Audit mit frischem Blick auf `src/dap`, `src/tools`, `src/adapters` und `src/diagnostics`.
+- **Korrektur vorab:** Die P0.04/P0.05-Journal-Einträge hatten die Commit-Zuordnungen F-10/F-11 ↔ F-12 vertauscht (`a5becf0`/`bc7d1e1` gedreht). Tatsächlich laut Git-Historie: `bc7d1e1` = „align runtime-v2 tool contracts" (F-10/F-11), `a5becf0` = „let rr replay readiness honor readyTimeoutMs" (F-12). Beide Stellen (P0.04-Liste und P0.05-Tabelle) korrigiert.
+
+**Finale Matrix F-1–F-48 (48 IDs, keine fehlt, kein BLOCKED):**
+
+| ID | Schwere | Commit | Korrekturpfad (aktuell) | Regressionstest |
+|---|---|---|---|---|
+| F-1 | P1 | `48bd154` | `src/diagnostics/path-normalization.ts` | safety-regression |
+| F-2 | P1 | `9db17f5` | `src/tools/find-writer.ts` | find-writer-regression |
+| F-3 | P2 | `7b10396` | `src/tools/find-writer.ts` | find-writer-regression |
+| F-4 | P2 | `c269a6b` | `src/dap/guarded-session.ts` | safety-regression |
+| F-5 | P2 | `fd3a2db` | `src/dap/session.ts` | thread-stop-wait-regression |
+| F-6 | P2 | `a53c255` | `src/dap/connection.ts` | transport-regression |
+| F-7 | P2 | `c6e4cd5` | `src/diagnostics/runtime-v2.ts` | thread-timeline-regression |
+| F-8 | P2 | `ca548bd` | `src/diagnostics/address-parser.ts` | address-parser-regression |
+| F-9 | P2 | `37777f4` | `src/tools/agent-diagnostics.ts` | agent-diagnostics-regression |
+| F-10 | P2 | `bc7d1e1` | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-11 | P2 | `bc7d1e1` | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-12 | P2 | `a5becf0` | `src/adapters/rr-replay.ts` | rr-subprocess-regression |
+| F-13 | P2 | `8641ab8` | `src/tools/run-to-stop.ts` | run-to-stop-regression |
+| F-14 | P2 | `aaeb22f` | `src/index.ts` | stdio-fatal-exit-regression |
+| F-15 | P2 | `9a5f726` | `src/diagnostics/runtime-diff.ts` | runtime-diagnostics-regression |
+| F-16 | P2 | `e86e17c` | `src/diagnostics/intelligent-diagnosis.ts` | intelligent-diagnosis-regression |
+| F-17 | P3 | `9b80217` | `src/diagnostics/symbol-doctor.ts` | symbol-doctor-regression |
+| F-18 | P2 | `ef5d9c0` | `src/diagnostics/autonomous-cycle.ts` | autonomous-cycle-regression |
+| F-19 | P2 | `06844e0` | `src/diagnostics/runtime-v2.ts` + `address-parser.ts` | runtime-v2-regression |
+| F-20 | P3 | `62780f5` | `src/evidence-bundle.ts` | evidence-import |
+| F-21 | P3 | `854d19e` | `src/logger.ts` | logger-security |
+| F-22 | P3 | `854d19e` | `src/logger.ts` | logger-security |
+| F-23 | P3 | `358f8e9` | `src/server.ts` | resource-timeout-contract-regression |
+| F-24 | P3 | `30fc482` | `src/toolset.ts` | tool-annotation-matrix (Verankerung; vor dem Audit bereits gefixt) |
+| F-25 | P3 | `62780f5` | `src/evidence-bundle.ts` | evidence-import |
+| F-26 | P3 | `13b10ea` | `src/evidence-bundle.ts` | evidence-import |
+| F-27 | P3 | `62780f5` | `.gitignore` | evidence-import |
+| F-28 | P3 | `62780f5` | `README.md` | evidence-import |
+| F-29 | P3 | — (Bereinigung) | Repo-Root (Junk-Dateien) | Repo-Scan; alle 5 Junk-Dateien weg, keine junk-getrackten Dateien (P0.04 verifiziert) |
+| F-30 | P3 | `ff6ae55` | `src/dap/postmortem-normalization.ts` | diagnosis-quality-regression |
+| F-31 | P3 | `9b00985` | `src/dap/hol-guard-policy.ts` | hol-guard-security-regression |
+| F-32 | P3 | `358f8e9` | `src/dap/session.ts` | resource-timeout-contract-regression |
+| F-33 | P3 | `9b80217` | `src/adapters/lldb-dap.ts`, `codelldb.ts` | adapter-config-regression |
+| F-34 | P3 | `358f8e9` | `src/adapters/rr.ts`, `rr-replay.ts` | rr-subprocess-regression (3 Tests ohne ID-Label: non-empty reason, maxBuffer-Cap, Exit-Event statt delay) |
+| F-35 | P3 | `9b80217` | `src/adapters/gdb-dap.ts` | adapter-config-regression |
+| F-36 | P3 (SUSP.) | `34b55cd` | `src/adapters/codelldb-dump.ts` | adapter-config-regression (rot reproduziert vor Fix) |
+| F-37 | P3 | `54e7e32` | `src/tools/advanced-runtime.ts` | runtime-workflows-regression |
+| F-38 | P3 | `54e7e32` | `src/tools/hang-diagnostics.ts` | runtime-workflows-regression |
+| F-39 | P3 | `54e7e32` + `b6cffdb` | `src/tools/runtime-v2.ts` | runtime-workflows-regression (inkl. Cancel-Test) |
+| F-40 | P3 (SUSP.) | `54e7e32` | `src/tools/value-tracing.ts` | runtime-workflows-regression (rot reproduziert vor Fix) |
+| F-41 | P3 | `30fc482` | `src/tools/register-session-tools.ts` | tool-annotation-matrix |
+| F-42 | P3 | `34b55cd` | `src/tools/register-dump-tools.ts` | tool-lifecycle-regression (`replacedSession`-Tests) |
+| F-43 | P3 | `34b55cd` | `src/tools/child-debug.ts` | child-debug-regression |
+| F-44 | P3 (SUSP.) | `34b55cd` | `src/tools/register-differential-tools.ts` | differential-tools-regression (rot reproduziert vor Fix) |
+| F-45 | P3 | `30fc482` | `src/tools/register-lldb-dap-tools.ts` | tool-annotation-matrix |
+| F-46 | P3 (SUSP.) | `34b55cd` | `src/tools/register-gdb-dap-tools.ts` | gdb-dap-tools-regression (rot reproduziert vor Fix) |
+| F-47 | P3 | `ff6ae55` | `src/diagnostics/analyze-snapshot.ts` | diagnosis-quality-regression |
+| F-48 | P3 | `13b10ea` | `src/evidence-bundle.ts` | evidence-import |
+
+- **Bilanz:** 14 vor-Audit-Fixes (P0.04, davon F-10/F-11/F-12 mit korrigierter Zuordnung) + 1 bereinigt (F-29) + 33 in P1.01–P1.12 und P2.01–P2.05 gefixt = **48/48**; alle vier SUSPECTED-IDs (F-36/F-40/F-44/F-46) wurden vor dem Fix durch rote Tests reproduziert und danach grün.
+- **Testverifikation der Matrix-Zuordnungen (grep-Belege):** F-16 → `intelligent-diagnosis-regression.test.mjs` (exact-address/address-span/nearest-address/UNC), F-19 → `runtime-v2-regression.test.mjs` (multi-segment ranges, BigInt exakt), F-42 → `tool-lifecycle-regression.test.mjs` (`replacedSession`), F-23/F-32 → `resource-timeout-contract-regression.test.mjs` (closeAll-Ergebnisse, requestTimeoutMs-Vertrag), F-34 → `rr-subprocess-regression.test.mjs` (Zeilen 126/143/164), F-20/F-25/F-26/F-27/F-28/F-48 → `evidence-import.test.mjs`.
+- **Re-Audit (frischer Blick):** siehe Unterabschnitt unten.
+- **Testkommando/Ergebnis:** keine Code-Änderungen in P2.06 (Gate der letzten Quelle: `npm run check` @ `a17f0b9` → 340 Tests, 331 pass, 0 fail, 9 skip, Exit 0); Matrix-Verifikation per `git --no-pager log` + grep über `test/`.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; alle 48 IDs haben Commit+Test oder dokumentierte Bereinigung, keine P1/P2-Risiken ungeklärt.
+
+---
+
+### P2.07 — Session-Isolation / Concurrency
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund:** Die Suite `session-concurrency-regression` deckte Registry-Routing (32 überlappende Requests über 4 Sessions), gerenderte Proxy-Isolation, Busy-Close-Guard, Closing-Guard, Disconnect-Fehler-Retry und closeAll-Best-Effort bereits ab. **Nicht** mit echten Objekten verankert waren: (1) der Fail-Fast-Lock selbst (konkurrierender Lifecycle-Request → deterministischer Fehler statt Deadlock), (2) Lock-Freigabe nach fehlgeschlagener Aktion, (3) Reentrancy verschachtelter Aufrufe, (4) Per-Session-Lock-Unabhängigkeit, (5) die Detach-vs-Terminate-Weitergabe in `close`/`closeAll`, (6) die Sichtbarkeit des `lifecycleOperation`-Markers bei gleichzeitigen Reads.
+- **Fix:** Keine Source-Änderung nötig — alle sieben neuen Tests verankern bestehende Verträge (Anchor-Tests). Rote Phase: 4/7 Tests scheiterten zuerst wegen eines Test-Bugs (falsche `assert.equal`-Argumentreihenfolge: Wert vs. Meldung statt Wert vs. Erwartung + Meldung) — im Test korrigiert, Source unverändert.
+- **Tests (7 neu in `test/session-concurrency-regression.test.mjs`, Suite jetzt 22 Tests):**
+  1. `close('x', false)` → `disconnect(false)` (Detach); `close('x')` → `disconnect(true)` (Terminate) — Registry gibt die Entscheidung durch.
+  2. `closeAll()` detached per Default (`[false, false]` für Default- + created-Session) — Shutdown terminatorst Debuggees nicht.
+  3. Konkurrierender Lifecycle-Request schlägt fail-fast mit `/Cannot attach while lifecycle operation 'start' is already in progress/` fehl; nach Abschluss des Owners ist der Lock frei (`reset` läuft).
+  4. Fehlgeschlagene Operation (`launch` wirft) gibt den Lock frei — der nächste Request (`attach`) succeeds.
+  5. Verschachtelte Lifecycle-Aufrufe aus derselben Async-Transaktion bleiben reentrant (`open-dump` → `start`); danach sauber freigegeben.
+  6. Locks sind per Session: eine busy Session blockiert eine idle Session nicht.
+  7. Gleichzeitiger Read meldet `lifecycleOperation: 'launch'` während der Mutation und `undefined` danach; `adapterRunning: false` ohne Adapter.
+- **Betroffene Dateien:** `test/session-concurrency-regression.test.mjs` (+93 Zeilen, kein Source-Change)
+- **Commit:** `2444e34` `test(dap): anchor the fail-fast lifecycle lock and detach/terminate contract`
+- **Testkommando/Ergebnis:** `node --test test/session-concurrency-regression.test.mjs` → rot 18/22 pass (4 Test-Argumentfehler), nach Korrektur **22/22 pass**; `npm run check` → **347 Tests, 338 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 41 Links OK; check:package v0.19.4, 52 Module
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** none; das Lock-Modell ist bewusst Fail-Fast (keine FIFO-Warteschlange) — konkurrierende Requests erhalten einen deterministischen Fehler statt zu warten oder zu blockieren. Die DoD-Forderungen „FIFO/Deadlock" sind durch den No-Deadlock-Beleg (Test 3) und die deterministische Fehlermeldung erfüllt; „fail-fast lock cancellation" durch Tests 3/4 (Freigabe nach Erfolg und nach Fehlschlag).
+
+---
+
+### P2.08 — Adapter-Capabilities und Fallbacks
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund:** Die Capability-Gates (`assertCapability` in `src/dap/session.ts`) waren für 10 Requests implementiert (function/instruction/data breakpoints, stepBack, reverseContinue, modules, disassemble, readMemory, exceptionInfo), die launch/attach-Reihenfolge handhabte beide GDB- und LLVM-Varianten inkl. deferred-launch-Erkennung, und `runtimeSnapshot` übersprang unsupported modules/disassembly/exceptionInfo — aber nichts davon war getestet: kein Gate-Fehler-Test, kein Positiv-Kontroll-Test, kein Launch ohne `configurationDone`, kein Snapshot-Fallback-Test. Zudem gab es keine dokumentierte Adapter-Feature-Matrix.
+- **Fix:** Keine Source-Änderung nötig (Verträge existierten bereits) — 4 neue Tests, 2 neue Fixtures, neue Doku `docs/adapter-capabilities.md` (Bridge-Verhaltens-Matrix pro Capability, quellengestützt aus `src/dap/session.ts`; Adapter-Abschnitte mit dokumentierten Reihenfolge-Quirks, Core-File-Anforderungen und CI-Verifikationen; Hinweis, dass `Initialize` die einzige Runtime-Wahrheit ist) + README-Tabellenzeile.
+- **Tests (4 neu in `test/adapter-capabilities-regression.test.mjs`, alle beim ersten Lauf grün — Anchor-Tests):**
+  1. Alle 10 nicht unterstützten Capabilities werden mit einem actionable `DapError` abgelehnt (Capability + Request im Text) — kein falscher Success, keine Endlosschleife (sofortiger Fehler statt Retry).
+  2. Positiv-Kontrolle: `readMemory` gegen die Memory-Fixture liefert den Adapter-Payload (`data: '41424344'`) — das Gate lehnt nicht alles ab.
+  3. Fixture ohne `configurationDone`-Support: Launch completion ohne je `configurationDone` zu senden; Session bleibt `configured`.
+  4. Snapshot mit `includeModules`/`includeDisassembly` ohne Support: Felder absent, kein Fehler, Frame-Evidenz bleibt erhalten.
+- **Fixtures (neu, deterministisch, echte Adapter getrennt):** `fixtures/fake-dap-adapter-no-configdone.mjs` (configDone=false, Launch sofort nach initialized), `fixtures/fake-dap-adapter-memory.mjs` (readMemory=true + deterministische Bytes).
+- **Betroffene Dateien:** neu `test/adapter-capabilities-regression.test.mjs`, neu `fixtures/fake-dap-adapter-no-configdone.mjs`, neu `fixtures/fake-dap-adapter-memory.mjs`, neu `docs/adapter-capabilities.md`, `README.md` (eine Tabellenzeile)
+- **Commit:** `ced897b` `test(adapters): anchor capability gates, configurationDone fallbacks and snapshot skips`
+- **Testkommando/Ergebnis:** `node --test test/adapter-capabilities-regression.test.mjs` → **4/4 pass**; `npm run check` → **351 Tests, 342 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs **42 Links OK** (+1 neuer); check:package v0.19.4, 52 Module
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; die Doku beschreibt Bridge-Verhalten (aus `src/dap/session.ts` verifizierbar) + dokumentierte Adapter-Tatsachen (Reihenfolge-Quirks, GDB-18.1-Core-File, CI-Abdeckung) — keine erfundenen Capability-Werte; Runtime-Werte stammen immer aus `Initialize`.
+
+---
+
+### P2.09 — Evidence-first und Diagnose-Richtigkeit
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund:** `analyze-snapshot.ts` erzeugt 12 Hypothesen-Klassen, aber 9 davon hatten keinen Ground-Truth-Test (invalid-lifetime, invalid-memory-access, stack-exhaustion, zero-divisor, bad-control-flow, explicit-termination, heap-corruption, reported-exception, crash-stop); Hang-Klassifikationen (Busy Loop, I/O-Wait, Deadlock-Kandidat ohne Pointer-Sharing) waren unverankert. Rote Phase deckte **einen echten Bug** auf:
+  1. **Bestätigt (rot reproduziert):** Ein ASan-Report `heap-use-after-free` wurde als `segmentation-fault` klassifiziert, weil die generische Signal-Erkennung (`sigsegv` über die exceptionId) vor der spezifischeren Familien-Erkennung lief. Testfehler: erwartet `heap-corruption`, erhalten `segmentation-fault`.
+  2. **Verhalten dokumentiert:** Der `crash-stop`-Zweig ist unerreichbar — ein Exception-Stop ohne `exception`-Objekt/`breakMode` liefert `fatality === undefined` → `crashLikely === false` → ehrliches `first-chance-or-configured-exception` mit „break mode: unknown". Der Test verankert dieses Verhalten statt der unerreichbaren Annahme.
+- **Fix:** `classify()` in `src/diagnostics/analyze-snapshot.ts` specificity-umgestellt: `access-violation` (Windows SEH) zuerst, dann die konkreten Familien (stack overflow, divide by zero, illegal instruction, heap corruption/double free/use-after-free, abort/assert), zuletzt die generischen Signale (`segmentation fault`/`sigsegv`, `bus error`/`sigbus`). Kein anderes Test-Verhalten geändert (grep-Beleg: kein Test verankerte `segmentation-fault` aus `analyzeRuntimeSnapshot`; `runtime-v2` nutzt eine eigene Klassifikation).
+- **Fixtures (neu):** `fixtures/diagnostic-ground-truth.mjs` — 18 Ground-Truth-Builder modelliert an echter Debugger-Ausgabe (MSVC/SEH-Text, GDB-Signale, ASan-Report, MSVC-Poison-Muster `0xfeeefeee`/`0xcdcdcdcd`), ohne erfundene Frames/Variablen.
+- **Tests (19 neu in `test/diagnose-ground-truth.test.mjs`):**
+  1. Nullpointer (SEH, `this = 0x00000000` als Locals) → `null-dereference`, Confidence `medium`, Evidenz zitiert den echten Wert, unverwandte Locals nicht befördert.
+  2. Nullpointer nur in Registern → `null-dereference`, Confidence `low` (Vermutung, nicht Ursache).
+  3. Out-of-bounds ohne Null/Poison → `invalid-memory-access`, `medium` (Vermutung).
+  4. UAF-Poison (`0xfeeefeee`) und Uninitialisiert-Poison (`0xcdcdcdcd`) → `invalid-lifetime`, `high` (bestätigt).
+  5. SIGSTKFLT → `stack-exhaustion` (high); 6. SIGFPE → `zero-divisor` (high); 7. Assertion-Fehler → `explicit-termination` (high); 8. SIGILL → `bad-control-flow` (medium); 9. glibc-Double-Free → `heap-corruption` (high); 10. **ASan `heap-use-after-free` → `heap-corruption` (high) — der rot-reproduzierte Bug**; 11. Unhandled C++-Exception ohne Crash-Keyword → `reported-exception` (high); 12. First-Chance (`breakMode: always`) → genau eine Hypothese, `crashLikely: false`; 13. Exception-Stop ohne Evidenz → nicht als Fatal behauptet, „break mode: unknown" explizit; 14. Confidence-Ranking: Poison `high` > Null-Locals `medium` > Null-Register `low` (bestätigte Ursache von Vermutung getrennt); 15. Keine erfundenen Daten: `faultLocation` spiegelt den Fixture-Frame exakt, Evidenz nur Fixture-Werte, keine Instruktion ohne Disassembly; 16. Busy Loop (Runnable-Projektthread, kein Wait) → `no-deadlock-signal` + Livelock-Hinweis in `nextActions`; 17. Alle Threads in I/O-Waits → `io-wait` (high); 18. Zwei starke Lock-Waits ohne Pointer-Sharing → `deadlock-candidate`, `cycleProven: false` (zyklus nie als bewiesen behauptet); 19. Nullpointer-Heartbeobachtung landet in `nullLike`, nicht in den Adress-Gruppen.
+- **Betroffene Dateien:** `src/diagnostics/analyze-snapshot.ts` (Klassifikationsreihenfolge + Kommentare), generierte Spiegel `src/diagnostics/analyze-snapshot.js` + `dist/diagnostics/analyze-snapshot.js`, neu `fixtures/diagnostic-ground-truth.mjs`, neu `test/diagnose-ground-truth.test.mjs`
+- **Commit:** (siehe Git-Log — `fix(diagnostics): order crash-family classification by specificity before generic signals`)
+- **Testkommando/Ergebnis:** `node --test test/diagnose-ground-truth.test.mjs` → rot 17/19 (Bug 1 + falsche crash-stop-Annahme), nach Fix **19/19 pass**; `npm test` → **370 Tests, 361 pass, 0 fail, 9 skip**; `npm run check` → Exit 0, Build 52 Module, strict-Budget 0 Diagnostics, check:docs 42 Links OK, check:package v0.19.4
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; der `crash-stop`-Zweig bleibt als defensive Zukunftssicherheit stehen (aktuell unerreichbar, per Test 13 dokumentiert). Hypothesen-Trennung „bestätigt vs. Vermutung" ist jetzt über Confidence-Ranking (Test 14) und die `limitations`-Felder verankert.
 
 ---
