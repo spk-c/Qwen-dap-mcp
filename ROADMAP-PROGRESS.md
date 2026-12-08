@@ -1275,13 +1275,36 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 
 ---
 
+### CI-Fixbatch nach erstem Branch-Push: rr-Readiness, POSIX-Spawn-Hint, Runner-Perf (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** P4.07 — erster Branch-Push (`roadmap/v0.20.0`, PR [#81](https://github.com/spk-c/Qwen-dap-mcp/pull/81)) startet den ersten CI-Lauf der Linux-only-Tests. Erster Lauf: 4 fehlgeschlagene Jobs (`CI/coverage`, `CI/test` ubuntu 20/22/24, `native-linux-rr`).
+- **Befund:**
+  - **Test 32 (`adapter-spawn-error-regression`, „non-executable file … EFTYPE/ENOEXEC"):** Die Plain-Text-Datei ohne Execute-Bit scheitert unter POSIX beim Spawn mit `EACCES`, *bevor* die Executable-Form geprüft wird → Permission-Hint statt Format-Hint. Windows ist unberührt (`EFTYPE` unabhängig vom Bit) — der Test war deshalb nur lokal (Windows) grün gewesen.
+  - **Test 231 (`rr-subprocess-regression`, N-2 `readyConfirmed`):** Die Fixture emittiert das Readiness-Muster nach `sleep 0.9`; bei `readyTimeoutMs=1000` prüft die Poll-Schleife bei ~900 ms (Race) und verlässt die Schleife bei 1000 ms ohne letzten Check → `readyConfirmed=false`, obwohl das Muster innerhalb des Timeouts eintrifft.
+  - **`native-linux-rr` (neuer Job, erster Lauf):** `rr record` scheitert nach ~10 ms mit leerem Trace-Verzeichnis. Ubuntu 24.04 liefert `kernel.perf_event_paranoid=4`; rr braucht unprivilegiertes `perf_event_open` (Upstream-README: VM-Gäste werden unterstützt, „as long as the VM supports virtualization of hardware performance counters"). Die E2E-Assertion spiegelte rr' stderr/Exit-Status nicht breit.
+- **Änderungen:**
+  - `src/adapters/rr-replay.ts` — letzter Readiness-Check nach der Warteschleife: ein im letzten Poll-Intervall eingetroffenes Muster zählt als innerhalb des konfigurierten Timeouts beobachtet (N-2-Semantik präzisiert).
+  - `test/adapter-spawn-error-regression.test.mjs` — `chmod 0o755` unter POSIX für den Non-Executable-Test → deterministisches `ENOEXEC` (Format) statt `EACCES` (Permission); Windows unverändert.
+  - `test/rr-subprocess-regression.test.mjs` — `readyTimeoutMs` 1000 → 1500 (deterministische Margin zur 900-ms-Emission; die Test-Intention „über die alte 750-ms-Decke hinaus" bleibt erhalten).
+  - `integration/rr-native.mjs` — die Record-Assertion spiegelt jetzt Exit-Status, Signal und stderr/stdout-Schwanz (Diagnosability künftiger rr-Fehlschläge).
+  - `.github/workflows/native-debug.yml` — `sudo sysctl kernel.perf_event_paranoid=1` im `native-linux-rr`-Job.
+- **Betroffene Dateien:** `src/adapters/rr-replay.ts`, `src/adapters/rr-replay.js`, `dist/adapters/rr-replay.js`, `test/adapter-spawn-error-regression.test.mjs`, `test/rr-subprocess-regression.test.mjs`, `integration/rr-native.mjs`, `.github/workflows/native-debug.yml`
+- **Commit:** `f58a8e6` `fix(adapters): confirm a readiness pattern observed in the final poll of the rr replay timeout`; `eac3d0f` `test: align POSIX spawn-hint expectations, rr E2E diagnostics and runner perf defaults`
+- **Testkommando/Ergebnis:** CI rot (ubuntu 20/22/24 + coverage + native-linux-rr, Logs via `gh api …/jobs/<id>/logs`) → Fixes → Build 52 Module → gezielte Tests `node --test test/adapter-spawn-error-regression.test.mjs test/rr-subprocess-regression.test.mjs` → 4 pass / 0 fail / 9 skip (win32, POSIX-/rr-Tests skippen wie dokumentiert). Volles Gate `npm run check` → **446 Tests, 435 pass, 0 fail, 11 skip**, Exit 0 (52 Module, 0 Strict-Diagnosen, 43 Docs-Links, Paket 0.20.0/52). Linux-Verifikation über den CI-Neulauf nach dem Push.
+- **Exit-Code:** 0
+- **Plattform:** win32 (lokal), ubuntu-24.04 (CI)
+- **Offene Risiken:** rr auf GitHub-Runnern hängt weiterhin an der vPMU-Verfügbarkeit; falls `perf_event_paranoid=1` allein nicht genügt, zeigt die verbesserte E2E-Assertion rr' exaktes Fehlerbild im Log.
+
+---
+
 ## RC-Abnahmebericht v0.20.0 (P4.06)
 
 ### Baseline-SHA / Arbeitsbranch / RC-SHA:
 
 - **Baseline:** `c6e4cd528632062504d1b3c14c7ed742887bf262` (main, 14 Commits vor origin/main)
 - **Arbeitsbranch:** `roadmap/v0.20.0` (von HEAD erzeugt; alle 14 bestehenden Commits erhalten, kein destruktiver Git-Befehl)
-- **RC-SHA:** `5d6e803` (`docs(roadmap): close the final-review follow-ups and refresh the RC metrics`); dieser Bericht wird als letzter RC-Commit gefolgt — vollständige Liste via `git log --oneline c6e4cd5..HEAD`
+- **RC-SHA:** `eac3d0f` (RC-HEAD nach dem CI-Fixbatch; vorher `f3a2099` Abnahmebericht, `5d6e803` Final-Review-Follow-ups) — vollständige Liste via `git log --oneline c6e4cd5..HEAD`
 
 ### Aufgaben erledigt / offen / blockiert:
 
@@ -1289,7 +1312,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **P1 (12/12 erledigt):** P1.01–P1.12 — F-9/F-16/F-18/F-19/F-21/F-22/F-26/F-31/F-36/F-42/F-43/F-44/F-46/F-48 gefixt; Policy-Matrix vollständig (P1.09); DAP-Transport/Abbruch (P1.10); Ressourcen-/Timeout-Verträge (P1.11); Deep-Security-Review ohne offene kritische/hohen Befunde (P1.12).
 - **P2 (10/10 + Re-Audit erledigt):** P2.01–P2.10 — Adapter-Erkennung, Evidence/Doku, Tool-Annotations, Diagnosequalität, Laufzeit-Workflows, Auditabschluss **48/48**, Session-Isolation, Capabilities/Fallbacks, Evidence-first, Seed-Stress (100+ Lebenszyklen). Re-Audit-Befunde **N-1–N-5 alle gefixt** (`e294ddd`).
 - **P3 (16/16 erledigt):** P3.01–P3.16 — Extension-Bundle, Skill-Strukturierung, Toolset/MCP-Schema, Spawn-Diagnostik, lokales Modell-E2E mit strukturiertem Qwen-Tooltrace (Exit 0), Multi-Client (6/6 + echte Handshakes), authentifizierte Modell-E2E offline verifiziert (Paid-Lauf dokumentiert deferred), Windows-native E2E, Linux/macOS-E2E (CI), Remote/Postmortem, Ausgabe-Budget, Transport-/Workflow-Benchmarks ohne Regression, Hotspot-Profiling (keine Cache-Schicht nötig), Coverage-Schwellen 70/76/80, Doku-Sync.
-- **P4 (6/7 erledigt):** P4.01–P4.06 — CI-Timeouts, Dependencies + Action-Pins, reproduzierbares Build + Tarball-Gate, Release-Metadaten 0.20.0 (sechs Felder SYNC_OK), unabhängiger Final-Review (Verdict „RC ready nach M-1"; M-1/m-2/n-3/n-4 alle geschlossen: `e294ddd`, `399e9a6`, `5d6e803`), dieser Abnahmebericht. **P4.07 Veröffentlichung: offen — separates Freigabegate** (Push/PR/CI, Tag, npm-Publish, MCP-Registry).
+- **P4 (6/7 erledigt, P4.07 läuft):** P4.01–P4.06 — CI-Timeouts, Dependencies + Action-Pins, reproduzierbares Build + Tarball-Gate, Release-Metadaten 0.20.0 (sechs Felder SYNC_OK), unabhängiger Final-Review (Verdict „RC ready nach M-1"; M-1/m-2/n-3/n-4 alle geschlossen: `e294ddd`, `399e9a6`, `5d6e803`), dieser Abnahmebericht. **P4.07 Veröffentlichung in Arbeit:** Branch gepusht, PR #81 erstellt; erster CI-Lauf brachte den CI-Fixbatch (`f58a8e6`, `eac3d0f` — rr-Readiness-Final-Check, POSIX-Spawn-Hint-Test, `perf_event_paranoid=1` im rr-Job); CI-Neulauf, dann Merge/Tag `v0.20.0` → Release-Workflow (OIDC) → npm + MCP-Registry.
 - **Blockiert:** keine. **P5:** nicht Teil von v0.20.0 (nächste Version laut roadmap.md).
 
 ### Audit-Findings geschlossen / nicht zutreffend / offen (von 48):
@@ -1321,19 +1344,20 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 
 ### Commit-Liste:
 
-76 Commits `c6e4cd5..5d6e803` auf `roadmap/v0.20.0` (vollständig: `git log --oneline c6e4cd5..HEAD`; pro-task-Referenzen in diesem Journal). Schlüssel-Commits:
+79 Commits `c6e4cd5..eac3d0f` auf `roadmap/v0.20.0` (vollständig: `git log --oneline c6e4cd5..HEAD`; pro-task-Referenzen in diesem Journal). Schlüssel-Commits:
 
 - **P0/P1:** `078f745` (Audit-Report/Roadmap/Journal), `da92269` (LSP-Konfig), `37777f4` (F-9), `e86e17c` (F-16), `ef5d9c0` (F-18), `06844e0` (F-19), `854d19e` (F-21/22), `13b10ea` (F-26/48), `9b00985` (F-31), `34b55cd` (F-36/42/43/44/46), `0b65c46` (Policy-Matrix), `0ae5c7f` (Transport), `358f8e9` (F-23/32/34), `94cfc27` (Schema-Grenzen)
 - **P2:** `9b80217` (F-17/33/35), `62780f5` (F-20/25/27/28), `30fc482` (F-24/41/45), `ff6ae55` (F-30/47), `54e7e32` + `b6cffdb` (F-37–F-40), `2444e34` (Lifecycle-Lock), `ced897b` (Capabilities), `f6bf6e6` (Klassifizierung), `87f26f4` (Stress), `e294ddd` (N-1…N-5)
 - **P3:** `b7e4f11` (Extension-Bundle), `ba897bd` (Skill), `4f7a1e0` (Toolset/Cancel), `dd925c9` (Spawn-Diagnostik), `a7606e6` (Modell-E2E), `f6aa7bf` (Client-Doku), `66e0e96` (Shim-Fix), `c635dd7` (Minidump), `8ad8d2b` (rr-E2E), `942e188` (Output-Budget), `0c57f01`/`df007c4`/`58186c9` (Benchmarks), `4699f73` (Spawn-Normalisierung), `e1c9ee1` (Doku-Sync)
 - **P4:** `88ba4e1` (CI-Timeouts), `7d5a15b` (Dependencies/Pins), `ab8f592` (Pack-Gate), `1303177` (Release-Metadaten), `399e9a6` (n-4-Fix), `5d6e803` (Doku-Follow-up)
+- **P4.07/CI-Fixbatch:** `f3a2099` (RC-Abnahmebericht), `f58a8e6` (rr-Readiness-Final-Check), `eac3d0f` (POSIX-Spawn-Hint-Test, rr-E2E-Diagnose, `perf_event_paranoid=1`)
 
 ### Release-Status:
 
-**Lokal vorbereitet** — Version 0.20.0 in allen sechs Feldern konsistent, CHANGELOG + RELEASE-0.20.0.md aktuell, Tarball-Install + Handshake verifiziert, alle Gates grün (446/435/0/11, Exit 0). CI-Verifizierung steht bis zum Push aus; Tag/Publish = P4.07 nach expliziter Maintainer-Freigabe.
+**Veröffentlichung läuft (P4.07)** — Version 0.20.0 in allen sechs Feldern konsistent, CHANGELOG + RELEASE-0.20.0.md aktuell, Tarball-Install + Handshake verifiziert, alle Gates grün (446/435/0/11, Exit 0). Branch gepusht, PR #81 offen; erster CI-Lauf ergab den CI-Fixbatch (`f58a8e6`, `eac3d0f`), CI-Neulauf steht aus. Tag `v0.20.0` + Publish nach CI-Grün am Merge-Commit.
 
 ### Nächste konkrete Aktion:
 
-Maintainer-Freigabe für P4.07: Branch `roadmap/v0.20.0` pushen + PR → CI-Grün-Lauf (inkl. Ubuntu-Coverage-Job und der drei Linux-only-Tests) → Merge/Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → smoke-Test des veröffentlichten Artefakts.
+CI-Neulauf von PR #81 abwarten (inkl. Ubuntu-Coverage-Job, der drei Linux-only-Tests und `native-linux-rr` nach `perf_event_paranoid=1`) → Squash-Merge nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
 
 ---
