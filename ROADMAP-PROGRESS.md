@@ -791,7 +791,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   5. Inventur: 68 eindeutige Tools, alle mit title+description+object-`inputSchema`; 66 advertising `sessionId` (alle gerouteten Tools inkl. `debug_status`/`debug_threads`).
 - **Rote Phase:** 4/5 Tests scheiterten vor dem Fix (Routing `true !== false`; fehlende Rejection; Wire-Test brauchte Full-Tier für `debug_start`/`debug_events` — im Test korrigiert; `debug_compare_runs` ohne title). Nach Fix+Build 5/5 grün. Zwei Test-Korrekturen während Rot: Invalid-Params rendert als Tool-Error-Result (nicht als JSON-RPC-Fehler) — Assertion korrigiert; unhandled Rejection des cancelten Snapshot-Promise — Catch ergänzt.
 - **Betroffene Dateien:** `src/tools/register-debug-tools.ts`, `src/tools/session-routing.ts`, `src/tools/register-differential-tools.ts`, `src/dap/session.ts`, `src/dap/session-registry.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `fixtures/fake-dap-adapter-pending-threads.mjs`, neu `test/mcp-protocol-regression.test.mjs`
-- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Commit:** `4f7a1e0` `fix(tools): route debug_status/debug_threads by sessionId and wire MCP cancellation into DAP operations`
 - **Testkommando/Ergebnis:** `node --test test/mcp-protocol-regression.test.mjs` → rot 1/5 pass, nach Fix+Build **5/5 pass**; `npm run check` → **386 Tests, 377 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
 - **Exit-Code:** 0
 - **Plattform:** win32
