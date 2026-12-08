@@ -477,3 +477,33 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** `stringifyEvidence`-Replacer markiert auch geteilte (nicht zyklische) Referenzen mit `[Circular]` — konservative Kontrolle ohne Datenverlust für Evidence-Zwecke; der Export-Pfad rejectet Zyklen ohnehin vorher typisiert. `[Circular]`-Marker taucht nur beim direkten Markdown-Rendering auf. Historische Doku-Zahlen (CHANGELOG/Audit-2026-11-04) bewusst nicht angefasst.
 
 ---
+
+### P2.03 — F-24/F-41/F-45 Tool-Annotations
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund:**
+  - **F-24 (`debug_evidence_bundle`):** Bereits nach dem Audit gefixt — das Tool trägt `LOCAL_ARTIFACT_WRITE_ANNOTATIONS` (file-lokal in `src/tools/runtime-v2.ts:35`: `readOnly:false, destructive:true, idempotent:false, openWorld:false`). Der Audit-Vorschlag („read-only-Konstante") wäre falsch, weil der Evidence-Export ein lokales Artefakt schreibt (mutierend). Die Konstante bleibt file-lokal (kein funktionaler Nutzen bei Zentarisierung); der Matrix-Test verankert die Werte jetzt explizit.
+  - **F-41 (`src/tools/register-session-tools.ts`):** `debug_sessions` (gemischte Aktionen `list`/`create`/`close`) war mit `SESSION_TEARDOWN_ANNOTATIONS` annotiert, aber die Beschreibung klassifizierte die Aktionen nicht — Hosts/Agenten erhielten kein Read-Only-Signal für `list`. MCP-Annotationen sind statisch pro Tool (SDK `annotations?: ToolAnnotations`, keine Per-Call-Annotationen), daher ist eine Aktions-Klassifizierung nur über die Beschreibung oder eine Tool-Trennung möglich.
+  - **F-45 (`src/tools/register-lldb-dap-tools.ts`):** `debug_start_lldb_dap`, `debug_launch_lldb_dap`, `debug_attach_lldb_dap` waren mit `DEBUG_SESSION_CONTROL_ANNOTATIONS` annotiert, während alle vergleichbaren Lifecycle-Tools (GDB start/launch/attach/remote, CodeLLDB start/launch/attach, generisch start/launch/attach) `LOCAL_TARGET_EXECUTION_ANNOTATIONS` verwenden.
+- **Fix:**
+  - **F-45:** Die drei lldb-dap-Lifecycle-Tools referenzieren jetzt die gemeinsame `LOCAL_TARGET_EXECUTION_ANNOTATIONS`-Konstante (identische Werte wie `DEBUG_SESSION_CONTROL` — rein semantische Referenz-Konsistenz); ungenutzter Import entfernt. `debug_attach_lldb_dap_remote` war bereits korrekt.
+  - **F-41:** Die `debug_sessions`-Beschreibung klassifiziert die Aktionen jetzt explizit: `"list"` read-only + idempotent, `"create"` non-destructive Registry-Mutation, `"close"` destructive (entfernt die Session und terminiert den Debuggee bei `terminateDebuggee=true`). Die Tool-Annotation bleibt die konservative `SESSION_TEARDOWN`-Vereinigung — Roadmap-Option „konservative Annotation bei gemischten Aktionen", identisches Muster wie `debug_time_travel` (gemischte Oberfläche mit read-only-`doctor`-Action). 100 % kompatibel: kein Enum-/Schema-Bruch, keine neuen Tools, keine Toolset-Matrix-Änderung.
+  - **F-24:** Keine Code-Änderung nötig (bereits gefixt); Werte jetzt durch Matrix-Test verankert.
+- **Tests (7 neu in `test/tool-annotation-matrix.test.mjs`, rote Phase 4/7 fail verifiziert, grüne Phase 7/7 pass):**
+  - Der Matrix-Test registriert alle **68** Tools durch die vollständige Kette `annotateToolRegistrar` → `routeSessionToolRegistrar` → `filterToolRegistrar('full')` mit Mock-Server + echter `DapSessionRegistry` (Spiegelung des Server-Wirings aus `src/server.ts`).
+  - Test 1: Alle 68 Tools tragen genau die vier booleschen MCP-Hints (Vollständigkeit + Form, Handler-Funktions-Check).
+  - Test 2: Komplette Annotations-Matrix — 27 Read-Only, 17 Session-Control, 19 Local-Target-Execution, 2 Session-Mutating, 2 Session-Teardown (Referenz-Gleichheit auf die gemeinsamen Konstanten) + `debug_evidence_bundle` per Wert-Gleichheit (file-lokale Konstante).
+  - Test 3 (F-45, rot vor Fix): lldb-dap start/launch/attach/remote referenzieren `LOCAL_TARGET_EXECUTION_ANNOTATIONS`.
+  - Test 4 (Konventions-Referenz, grün): GDB/CodeLLDB/generisch start/launch/attach bleiben `LOCAL_TARGET_EXECUTION`.
+  - Test 5 (F-41, rot vor Fix): `debug_sessions` bleibt `SESSION_TEARDOWN` (konservative Vereinigung) + Beschreibung enthält `/read-only/i`, `/idempotent/i`, `/destructive/i`.
+  - Test 6 (F-24, grün/Verankerung): `debug_evidence_bundle`-Annotations-Werte exakt.
+  - Test 7 (Verhalten): `debug_sessions`-Handler `action:'list'` läuft read-only gegen die echte Registry (liefert die vorerstellte Default-Session, kein `isError`, `isDefault:true`).
+  - **Test-Präzisierungen in der roten Phase:** (1) Die Verhalten-Assertion erwartete zunächst 0 Sessions — der Registry-Konstruktor erstellt die Default-Session vorab (1 Session, `isDefault:true`); Assertion korrigiert. (2) `debug_evidence_bundle` zuerst per Referenz-Gleichheit geprüft — die file-lokale Konstante teilt nur die Werte, nicht die Referenz; auf Wert-Gleichheit (`deepEqual`) umgestellt.
+- **Betroffene Dateien:** `src/tools/register-lldb-dap-tools.ts`, `src/tools/register-session-tools.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `test/tool-annotation-matrix.test.mjs`
+- **Commit:** `30fc482` `fix(tools): align lldb-dap lifecycle annotations and classify mixed session actions`
+- **Testkommando/Ergebnis:** `node --test test/tool-annotation-matrix.test.mjs` → rot 4/7 fail (Matrix F-45, F-45, F-41, Verhalten-Annahme), nach Source-Fixes + Test-Präzisierungen **7/7 pass**; `npm run check` → **327 Tests, 318 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs/check:package grün
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** `DEBUG_SESSION_CONTROL_ANNOTATIONS` und `LOCAL_TARGET_EXECUTION_ANNOTATIONS` haben identische Werte — die Referenz-Gleichheit im Matrix-Test erzwingt die Konventions-Treue auch künftig (ein versehentlicher Konstanten-Wechsel fällt rot auf). Die konservative `SESSION_TEARDOWN`-Annotation für `debug_sessions` markiert `list`/`create` als destructiv/non-idempotent (Hosts prompten für jeden Action-Typ) — bewusst in der sicheren Richtung gewählt und in der Beschreibung klassifiziert; eine spätere optionale Trennung (z. B. read-only-List-Twin) bliebe kompatibel möglich.
+
+---
