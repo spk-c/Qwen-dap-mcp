@@ -1232,3 +1232,21 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der Tag `v0.20.0` und die Veröffentlichung folgen erst in P4.07 (separates Freigabegate). `docs/README.md` und README verweisen weiterhin auf den npm-Publikationsstand — nach dem Publish zu prüfen (P4.07).
 
 ---
+
+### Doku-Sync nach dem N-1…N-5-Fixbatch (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** Die Release-Dokumente an den Re-Audit-Fixbatch angleichen. `CHANGELOG.md`, `RELEASE-0.20.0.md` und `docs/README.md` nannten noch 433 Tests (423 pass, 10 skip) und die Coverage-Messung vom P3.15-Zeitpunkt (86.26/83.47/87.95); die fünf Re-Audit-Fixes selbst waren dort noch nicht beschrieben.
+- **Befund:** `npm test` verifiziert **445 Tests, 434 pass, 0 fail, 11 skip** (12 Regressionstests seit der letzten Doku-Messung dazugekommen). `npm run test:coverage` → Exit 0, all files **86.61 % Zeilen / 83.58 % Branches / 88.14 % Funktionen** — leicht gestiegen, Schwellen 70/76/80 weiterhin eingehalten. Keine Content-Drift im Build (`git diff --ignore-cr-at-eol --stat` zeigt nur die drei Doku-Dateien).
+- **Änderungen:**
+  - `CHANGELOG.md` — Testzahl 433 → 445 (434 pass, 11 environment-gated skips); gemessene Coverage auf 86.61/88.14/83.58 aktualisiert; neuer Feature-Bullet „Re-audit hardening (N-1…N-5)" (Zombie-Cleanup + `readyConfirmed`-Flag, aggregierte Operation-Deadlines, Sticky-Terminal-Tracker über dem 200-Event-Cap, geteilter Strict-Base64-Decoder); neuer Security-Bullet für die `\$`-Escape-Unterstützung der Inspect-only-Policy.
+  - `RELEASE-0.20.0.md` — Quality-Gates-Zeile auf 445/434/11 und 86.61/88.14/83.58 aktualisiert; neuer Highlight-Bullet „Re-audit hardening (N-1…N-5)".
+  - `docs/README.md` — beobachtete Windows-Werte und der Abschnitt „v0.20.0 coverage status" auf 445 Tests bzw. 86.61/83.58/88.14 aktualisiert; Satz zu den Re-Audit-Regressionssuiten (Spawn-Error-Recovery, Strict-Base64, Sticky-Tracker, Deadline-Clamps) ergänzt.
+- **Betroffene Dateien:** `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md`, `ROADMAP-PROGRESS.md`
+- **Commit:** siehe Git-Log (`docs(release): record the N-1..N-5 batch and refreshed coverage metrics`)
+- **Testkommando/Ergebnis:** `npm run check` → Exit 0: 52 Module ohne `@ts-nocheck`, strict-budget 0 Diagnosen, **445 Tests / 434 pass / 0 fail / 11 skip**, check:docs 43 Links, check:package 0.20.0/52 Module. `npm run test:coverage` → Exit 0 (86.61/83.58/88.14).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Keine neuen. Die Messwerte beschreiben den lokalen Windows-Lauf; der Linux-CI-Coverage-Claim bleibt dem ersten Push vorbehalten.
+
+---

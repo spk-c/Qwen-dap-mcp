@@ -5,10 +5,11 @@ This release completes the v0.20.0 roadmap for [spk-c/Qwen-dap-mcp](https://gith
 ## Highlights
 
 - **Hardened DAP core:** fail-fast lifecycle lock, detach/terminate contract, transport retirement on stdout pipe errors, `sessionId`-based tool routing and MCP cancellation wired into DAP operations.
+- **Re-audit hardening (N-1…N-5):** zombie-child cleanup with a `readyConfirmed` readiness flag in the `rr` replay adapter, aggregate operation deadlines for timeline and progress-probe sampling, a sticky terminal-event tracker that keeps `exited`/`terminated` evidence past the 200-event history cap, `\$` escape support in the inspect-only CodeLLDB dump policy, and shared strict base64 memory decoding.
 - **Cross-platform adapter spawning:** JavaScript adapters now run through the Node runtime on every platform (fixes Windows `EFTYPE`/`EINVAL`), with actionable spawn diagnostics and complete CodeLLDB search paths.
 - **Extension self-sufficiency:** the Qwen extension bundles its runtime dependencies and starts without a separate npm install.
 - **Security:** log redaction (JWTs, URL userinfo, session keys), schema-bounded tool inputs, bounded JSON depth/hypotheses, HOL Guard sanitization, and a policy matrix for profiles, toolsets, child opt-in, remote allowlist and inspect-only DAP policy. `npm audit` reports 0 advisories.
-- **Quality gates:** 433 tests (423 pass, 10 environment-gated skips), coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.26 / 87.95 / 83.47), seeded 100+ lifecycle stress suite, native `rr` and Windows minidump E2E, transport/workflow/hotspot benchmarks.
+- **Quality gates:** 445 tests (434 pass, 11 environment-gated skips), coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.61 / 88.14 / 83.58), seeded 100+ lifecycle stress suite, native `rr` and Windows minidump E2E, transport/workflow/hotspot benchmarks.
 - **CI and supply chain:** all 10 workflows SHA-pinned with explicit timeouts; dependencies bumped within range (MCP SDK 2.5.0, zod 4.6.7, @types/node 26.6.11); reproducible build verified (`git diff --exit-code -- dist src` after a double build) and the tarball smoke test installs and handshakes from the published archive.
 
 ## Breaking changes

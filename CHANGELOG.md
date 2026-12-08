@@ -12,18 +12,20 @@ Maintenance release driven by the 2026-11-28 deep code audit (`docs/bug-audit-20
 - Spawn diagnostics surface actionable adapter-start failures and complete the CodeLLDB searched paths.
 - Fail-fast lifecycle lock, detach/terminate contract, and transport retirement on stdout pipe errors.
 - Evidence serialization handles BigInt and circular payloads safely; crash-family classification orders by specificity; postmortem exceptions normalize safely; runtime-diff path normalization converges on the shared normalizer; thread timelines diff by absolute event sequence.
+- Re-audit hardening (N-1…N-5): the `rr` replay adapter clears its child handle on spawn errors instead of leaving a zombie that blocks the next `start()`, and reports a `readyConfirmed` readiness flag; timeline and progress-probe sampling loops run under an aggregate operation deadline; a sticky terminal-event tracker keeps `exited`/`terminated` evidence alive past the 200-event history cap; strict base64 memory decoding is shared between the debug-tool registrations and the runtime workflows.
 
 ### Security
 
 - Logger redacts JWTs, URL userinfo and session keys, and warns on invalid log levels.
 - Every MCP tool input array is bounded at the JSON schema boundary; JSON depth and hypothesis counts are bounded; HOL Guard array sanitization inherits key context and unifies redaction digests.
 - Policy matrix coverage for profiles, toolsets, child opt-in, the remote host allowlist and the inspect-only DAP policy.
+- The inspect-only DAP policy accepts the `\$` path escapes the CodeLLDB dump generator emits (generated configurations with `$` in the dump path stay inspect-only) while remaining fail-closed for unknown escapes and trailing junk.
 - `npm audit`: 0 advisories at release time.
 
 ### Testing, coverage and benchmarks
 
-- Test suite grown to 433 tests (423 pass, 10 environment-gated skips) including a rich fake-DAP fixture adapter with 17 behavior switches covering real session runtime paths and the `debug_adopt_child` handler.
-- Coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.26 / 87.95 / 83.47 respectively).
+- Test suite grown to 445 tests (434 pass, 11 environment-gated skips) including a rich fake-DAP fixture adapter with 17 behavior switches covering real session runtime paths and the `debug_adopt_child` handler.
+- Coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.61 / 88.14 / 83.58 respectively).
 - Seeded stress suite with 100+ adapter lifecycles and bounded resource tracking; native `rr` record/replay E2E; Windows minidump E2E on non-CodeLLDB hosts; opt-in local model E2E with structured Qwen trace verification.
 - Transport benchmark with warmup, repeats, p99, CPU/RSS and baseline comparison; end-to-end workflow benchmark; bridge-side evidence hotspot profiling.
 
