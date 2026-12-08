@@ -125,7 +125,7 @@ export function discoverCodeLldb(options = {}) {
             return { command: onPath, source: 'path', searched };
         }
     }
-    throw new Error(`CodeLLDB was not found. Install vadimcn.vscode-lldb >= 1.11.0, set CODELLDB_PATH, or pass adapterPath. Extension discovery rejects versions older than 1.11.0. Searched: ${searched.join(', ')}`);
+    throw new DapError(`CodeLLDB was not found. Install vadimcn.vscode-lldb >= 1.11.0, set CODELLDB_PATH, or pass adapterPath. Extension discovery rejects versions older than 1.11.0. Searched: ${searched.join(', ')}`);
 }
 export function buildCodeLldbLaunchConfiguration(options) {
     const program = resolveExistingFile(options.program, 'Program executable');

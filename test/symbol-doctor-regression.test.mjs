@@ -171,6 +171,55 @@ test('explicit tool path is validated without executing the provided file',()=>{
  });
 });
 
+test('F-17: a broken configured tool path falls back to autodetection with a warning instead of throwing',()=>{
+ const key='QWEN_DAP_MCP_TEST_SYMBOL_TOOL';
+ const original=process.env[key];
+ const lines=[];
+ const originalWrite=process.stderr.write;
+ process.stderr.write=(chunk,encodingOrCallback,callback)=>{
+   lines.push(String(chunk));
+   const callbackFn=typeof encodingOrCallback==='function'?encodingOrCallback:callback;
+   if(typeof callbackFn==='function') callbackFn();
+   return true;
+ };
+ try{
+   sandbox((root)=>{
+     process.env[key]=join(root,'definitely-missing-tool.exe');
+     let result;
+     assert.doesNotThrow(()=>{ result=resolveSymbolInspectionTool('test tool',key); },
+       'a typo\'d explicit path must degrade to autodetection, not break every symbol inspection call');
+     assert.ok(result===undefined||typeof result==='string');
+   });
+   const records=lines.flatMap((line)=>{
+     try{ return [JSON.parse(line)]; }
+     catch{ return []; }
+   });
+   const warning=records.find((record)=>record.level==='warn'&&/falling back to autodetection/i.test(record.message));
+   assert.ok(warning,'the broken explicit path must be logged as a warning');
+   assert.match(String(warning.fields?.configured??''),/definitely-missing-tool\.exe/);
+ }finally{
+   process.stderr.write=originalWrite;
+   if(original===undefined) delete process.env[key];
+   else process.env[key]=original;
+ }
+});
+
+test('F-17: a valid configured tool path with spaces resolves canonically without executing it',()=>{
+ const key='QWEN_DAP_MCP_TEST_SYMBOL_TOOL';
+ const original=process.env[key];
+ try{
+   sandbox((root)=>{
+     const file=join(root,'fake symbol tool.exe');
+     writeFileSync(file,'not executable and not invoked');
+     process.env[key]=file;
+     assert.equal(resolveSymbolInspectionTool('test tool',key),resolve(file));
+   });
+ }finally{
+   if(original===undefined) delete process.env[key];
+   else process.env[key]=original;
+ }
+});
+
 test('identity inspection on owned dummy file is bounded and does not claim invented identifiers',()=>{
  sandbox(root=>{
    const file=join(root,'dummy.pdb');
