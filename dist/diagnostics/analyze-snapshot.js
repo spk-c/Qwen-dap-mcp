@@ -60,12 +60,12 @@ function classify(snapshot) {
     const stopped = snapshot.stopped;
     const text = diagnosticText(snapshot);
     const fatality = stopped?.reason === 'exception' ? exceptionFatality(snapshot) : undefined;
+    // Specificity order: concrete crash-family text (allocator/sanitizer
+    // diagnostics, overflow, divisor, control flow, self-termination) wins
+    // over the generic signal families, so an ASan "heap-use-after-free"
+    // report is not downgraded to a bare SIGSEGV segmentation-fault.
     if (/access violation|exc_bad_access/.test(text))
         return crashClassification('access-violation', 'high', fatality);
-    if (/segmentation fault|sigsegv/.test(text))
-        return crashClassification('segmentation-fault', 'high', fatality);
-    if (/bus error|sigbus/.test(text))
-        return crashClassification('signal', 'high', fatality);
     if (/stack overflow|stackoverflow|sigstkflt/.test(text))
         return crashClassification('stack-overflow', 'high', fatality);
     if (/divide by zero|division by zero|integer divide|sigfpe/.test(text))
@@ -76,6 +76,10 @@ function classify(snapshot) {
         return crashClassification('heap-corruption', 'high', fatality);
     if (/sigabrt|\babort\b|assertion failed|\bassert\b/.test(text))
         return crashClassification('abort-or-assert', 'high', fatality);
+    if (/segmentation fault|sigsegv/.test(text))
+        return crashClassification('segmentation-fault', 'high', fatality);
+    if (/bus error|sigbus/.test(text))
+        return crashClassification('signal', 'high', fatality);
     switch (stopped?.reason) {
         case 'exception':
             return {
