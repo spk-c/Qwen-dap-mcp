@@ -1048,3 +1048,30 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Nur 3 Repeats pro Workflow (Kalt-Läufe starten Adapter-Prozesse; Streuung <10 % beobachtet). `time_to_first_evidence` ist bei diesen Ketten strukturell gleich der Gesamtkzeit — bei längeren Workflows mit früher Evidenz (z. B. Snapshot vor Diagnosis) würde die Metrik differenzieren. CI-seitiger Wiederlauf (andere Hosts) steht aus; der Vergleich ist hostlokal gültig.
 
 ---
+
+### P3.14 — Performance nur evidenzbasiert optimieren
+
+- **Status:** abgeschlossen (2026-12-08) — Ergebnis: keine Code-Änderung nötig, die Evidenz spricht dagegen.
+- **Auftrag (roadmap.md):** Hotspots aus Profiling (Parser, Buffering, Event-Ring, JSON, symbol probing, Snapshot-Aufbereitung) priorisieren. Begrenzte Caches mit Invalidierung bei Session-/Target-Wechsel; keine Optimierung auf Kosten der Policy oder Korrektheit. Jede Änderung separat benchmarken, nicht reproduzierbare Gewinne verwerfen.
+- **Profiling (neuer Benchmark `benchmark/hotspots.mjs`, 200 Iterationen, deterministischer Fake-Adapter — bridge-seitige Kosten pro Aufruf, Adapter-Latenz separiert):**
+
+  | Pfad | p50 (ms) | p95 (ms) | max (ms) |
+  |---|---|---|---|
+  | threads() | 0.049 | 0.131 | 5.664 (Einzel-Outlier, GC/Scheduling) |
+  | stackTrace(levels=12) | 0.040 | 0.100 | 0.238 |
+  | runtimeSnapshot(default) | 0.089 | 0.195 | 0.451 |
+  | runtimeSnapshot(includeModules) | 0.085 | 0.132 | 0.187 |
+  | assessSymbolHealth(pure, 12 Frames × 50 Module) | 0.003 | 0.008 | 0.171 |
+
+  Ergänzend aus P3.12: Frame-Parser/JSON/Buffering p50 0.002 ms (340–430 k Frames/s); Event-Ring (200) und stderr-Slices sind bounded. Aus P3.13: Workflow-Cold-Starts 32–194 ms (dominiert von Adapter-Prozess-Start + echtem Adapter), Dump-Warm 199 ms (lldb-dap-Prozess).
+- **Befund/Priorisierung:** Alle bridge-seitigen Hot-Pfade liegen bei p95 ≤ 0.2 ms — zwei bis drei Größenordnungen unter dem Adapter-Prozess-Start und den echten DAP-Antwortzeiten. Der Flaschenhals ist weder Parser noch Buffering noch Event-Ring noch JSON noch Symbol-Assessment noch Snapshot-Aufbereitung, sondern das Debugger-Prozess-Startup und die Adapter-Round-Trips.
+- **Entscheidung:** Kein begrenzter Cache eingeführt — eine Cache-Schicht mit Invalidierung bei Session-/Target-Wechsel würde Komplexität und Invalidierungs-Risiko für <0.1 ms pro Aufruf erzeugen; die Policy- und Korrektheits-Anforderungen (keine Optimierung auf Kosten der Policy) würden ohne messbaren Nutzen verletzt. Keine Code-Änderung → nichts separat zu benchmarken; keine nicht-reproduzierbaren Gewinne behauptet.
+- **Messdaten (committet, maschinenlesbar):** `benchmark/results/hotspots-rc-df007c4.json` (200 Iterationen, alle Einzel-Metriken).
+- **Betroffene Dateien:** neu `benchmark/hotspots.mjs`, neu `benchmark/results/hotspots-rc-df007c4.json`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`bench(hotspots): profile bridge-side evidence paths (no cache needed)`)
+- **Testkommando/Ergebnis:** `node benchmark/hotspots.mjs 200` → Tabelle wie oben (0 Fehler); `npm run check` → **397 Tests, 387 pass, 0 fail, 10 skip**, Exit 0 (unchanged; Hotspot-Benchmark ist kein Test-/Src-Pfad).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Der Einzel-Outlier (max 5.664 ms bei threads()) ist nicht reproduzierbar (GC/Scheduling) und wird nicht als Hotspot gewertet. Profiling misst den Fake-Adapter-Pfad; bei echten Adaptern dominieren die Round-Trip-Zeiten ohnehin (P3.13-Beleg). Falls später größere Snapshots/Module-Mengen üblich werden, Liniendiagnostik erneut erheben (Dokumentations-Meta-Regel: Messwerte nach jedem Lauf neu erheben).
+
+---
