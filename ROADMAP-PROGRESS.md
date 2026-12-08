@@ -218,3 +218,20 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** ältere, gespeicherte States, die gegen die neuen Prüfungen verstoßen, werden jetzt explizit abgelehnt statt stillschweigend akzeptiert (bewusste Verschärfung gemäß DoD „invalid state rejected“); generierte Zyklenstates bleiben alle gültig (Lebenszyklus-Test).
 
 ---
+
+### P1.04 — F-19 Modul-/Adresszuordnung
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `parseModuleRange("0x1000-0x2000-0x3000")` ignorierte das dritte Hex-Segment und ordnete Adressen trotzdem dem (verkappt) ersten Zwei-Segment-Bereich zu; `analyzeStackIntegrity` zählte unparsbare IPs (`"???"`, Freitext) als `instruction-pointer-outside-known-modules`, obwohl die Module-Mitgliedschaft schlicht unbekannt ist.
+- **Fix:**
+  - `parseModuleRange` prüft jetzt strikt die Zwei-Segment-Form `^0x…-0x…$` (nach Backslash/Whitespace-Entfernung); mehrteilige oder anomalige Werte sind explizit unsupported (`undefined`) statt stumm gekürzt. BigInt-Vergleich bleibt erhalten (exakte 64-Bit-Grenzen, end-exklusiv).
+  - `analyzeStackIntegrity` unterscheidet jetzt drei Fälle: IP fehlt → kein Befund; IP unparsbar → neuer Befundtyp `instruction-pointer-unparsed` (confidence `low`, Hinweis „unknown rather than proven out-of-module“); IP parsbar aber außerhalb → bestehender `instruction-pointer-outside-known-modules` (unchanged).
+- **Betroffene Dateien:** `src/diagnostics/runtime-v2.ts` (+ generierte Spiegel), `test/runtime-v2-regression.test.mjs` (+5 Tests)
+- **Commit:** `06844e0` `fix(diagnostics): strict two-segment module ranges and unknown instruction pointers`
+- **Testkommando/Ergebnis:** `node --test test/runtime-v2-regression.test.mjs` → 19/19 pass (vorher 3 rot); `npm run check` → **255 Tests, 249 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** mehrteilige Range (3/4 Segmente, mit Whitespace, trailing `-`), LLDB-/GDB-/Windows-/Backtick-Formate, 64-Bit-Grenzen (exakter Vergleich, end-exklusiv, Unterlauf), unparsbare IP vs. außerhalb, fehlende IP bleibt stumm
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** `instruction-pointer-unparsed` ist ein neuer Befundtyp — Clients, die die Kind-Liste hart parsen, sollten unbekannte Typen tolerieren; keine Breaking-Änderung an bestehenden Feldern.
+
+---
