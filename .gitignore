@@ -14,6 +14,7 @@ coverage/
 .playwright-mcp/
 .qwen/settings.json
 .qwen/*.log
+.qwen/skill-curator.json
 
 integration/bin/
 *.pdb
@@ -21,3 +22,11 @@ integration/bin/
 # Regenerated during build; never commit stale upstream compiler outputs
 dist/**/*.d.ts
 dist/**/*.js.map
+
+# Machine-local LSP artifacts
+/compile_commands.json
+/.cache/clangd/
+/.lsp.json.bak.*
+/scripts/check-lsp.py.bak.*
+/scripts/lsp-launch.mjs.bak.*
+/scripts/setup-lsp.mjs.bak.*
