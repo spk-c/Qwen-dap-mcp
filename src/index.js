@@ -20,7 +20,7 @@ else if (args.has('--help') || args.has('-h')) {
     process.stdout.write('Docs: https://github.com/spk-c/Qwen-dap-mcp\n');
 }
 else {
-    const handle = serveStdio(createServer, {
+    const handle = serveStdio(() => createServer(), {
         onerror(error) {
             logger.error('MCP stdio server error', { error });
             // A stdio transport error leaves the server unable to answer requests,

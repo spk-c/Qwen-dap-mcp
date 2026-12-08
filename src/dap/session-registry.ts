@@ -9,6 +9,14 @@ export type DapSessionRegistryOptions = {
     maxSessions?: number;
     sessionFactory?: () => GuardedDapSession;
 };
+export type DapSessionCloseAllResult = {
+    sessionId: string;
+    ok: true;
+} | {
+    sessionId: string;
+    ok: false;
+    error: Error;
+};
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     return (value !== null
         && (typeof value === 'object' || typeof value === 'function')
@@ -144,15 +152,27 @@ export class DapSessionRegistry {
      * adapter processes owned by this MCP server behind. By default the bridge
      * detaches/stops adapters without asking debuggers to terminate debuggees.
      */
-    async closeAll(terminateDebuggees = false) {
+    async closeAll(terminateDebuggees = false): Promise<DapSessionCloseAllResult[]> {
         const entries = [...this.sessions.entries()];
-        await Promise.allSettled(entries.map(async ([sessionId, session]) => {
+        const settled = await Promise.allSettled(entries.map(async ([sessionId, session]) => {
             await session.disconnect(terminateDebuggees);
             if (sessionId !== this.defaultSessionId) {
                 this.sessions.delete(sessionId);
                 this.activeRequestCounts.delete(sessionId);
             }
         }));
+        return entries.map(([sessionId], index) => {
+            const outcome = settled[index];
+            if (outcome.status === 'fulfilled') {
+                return { sessionId, ok: true };
+            }
+            const reason = outcome.reason;
+            return {
+                sessionId,
+                ok: false,
+                error: reason instanceof Error ? reason : new Error(String(reason)),
+            };
+        });
     }
     /**
      * Return a stable object that dynamically delegates every property/method to

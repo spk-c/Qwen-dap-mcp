@@ -122,3 +122,75 @@ test('managed replay reports real process readiness and terminates owned fixture
     }
   });
 });
+
+test('rr version probe reports a non-empty reason when the executable fails silently',
+  {skip: process.platform !== 'linux'}, async () => {
+  await ownedFixture(({root}) => {
+    const silentFail = join(root, 'silent-fail');
+    writeFileSync(silentFail, '#!/bin/sh\nexit 1\n', {mode:0o700});
+    chmodSync(silentFail, 0o700);
+    const stderrFail = join(root, 'stderr-fail');
+    writeFileSync(stderrFail, '#!/bin/sh\necho "probe failure" >&2\nexit 1\n', {mode:0o700});
+    chmodSync(stderrFail, 0o700);
+    assert.throws(() => discoverRr({explicitPath:silentFail}),
+      (error) => /exit 1$/.test(error.message),
+      'an empty stderr must not produce a trailing empty reason');
+    assert.throws(() => discoverRr({explicitPath:stderrFail}),
+      (error) => /probe failure/.test(error.message));
+  });
+});
+
+test('rr version probe tolerates a version line above the old 64 KiB cap',
+  {skip: process.platform !== 'linux'}, async () => {
+  await ownedFixture(({root}) => {
+    const bigVersion = join(root, 'big-version');
+    writeFileSync(bigVersion, [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then',
+      "  printf 'rr version 5.9.0 '",
+      "  head -c 102400 /dev/zero | tr '\\0' 'x'",
+      "  printf '\\n'",
+      '  exit 0',
+      'fi',
+      'exit 9',
+    ].join('\n') + '\n', {mode:0o700});
+    chmodSync(bigVersion, 0o700);
+    const discovered = discoverRr({explicitPath:bigVersion});
+    assert.match(discovered.version, /^rr version 5\.9/);
+    assert.ok(discovered.version.length <= 300);
+  });
+});
+
+test('managed replay stop resolves only after the owned process is actually gone',
+  {skip: process.platform !== 'linux',timeout:20000}, async () => {
+  await ownedFixture(async ({root,trace}) => {
+    const stubborn = join(root, 'stubborn-rr');
+    writeFileSync(stubborn, [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then echo "rr version 5.9.0"; exit 0; fi',
+      'if [ "$1" = "replay" ]; then',
+      "  trap '' TERM",
+      '  echo "Waiting for GDB connection" >&2',
+      '  while :; do sleep 0.05; done',
+      'fi',
+      'exit 9',
+    ].join('\n') + '\n', {mode:0o700});
+    chmodSync(stubborn, 0o700);
+    const managed = new ManagedRrReplay();
+    let pid;
+    try {
+      const started = await managed.start({rrPath:stubborn,traceDir:trace,port:28364,readyTimeoutMs:2000});
+      pid = started.pid;
+      assert.equal(started.running,true);
+      const stoppedAt = Date.now();
+      const stopped = await managed.stop();
+      assert.equal(stopped.running,false);
+      assert.ok(Date.now() - stoppedAt >= 1400,
+        'the SIGTERM grace must be honored before escalating to SIGKILL');
+    } finally {
+      await managed.stop();
+    }
+    assert.throws(() => process.kill(pid, 0), {code:'ESRCH'},
+      'stop() must resolve only after the owned replay process is actually gone');
+  });
+});

@@ -3,8 +3,28 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { DapError } from '../dap/errors.js';
 import { buildRrReplayPlan } from './rr.js';
 const MAX_STDERR_LINES = 100;
+const SIGTERM_GRACE_MS = 1_500;
+const SIGKILL_GRACE_MS = 2_000;
 function hasExited(child) {
     return child.exitCode !== null || child.signalCode !== null;
+}
+function waitForExit(child, timeoutMs) {
+    if (hasExited(child))
+        return Promise.resolve(true);
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (exited) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            child.off('exit', onExit);
+            resolve(exited);
+        };
+        const onExit = () => finish(true);
+        const timer = setTimeout(() => finish(hasExited(child)), timeoutMs);
+        child.once('exit', onExit);
+    });
 }
 export class ManagedRrReplay {
     child;
@@ -93,12 +113,12 @@ export class ManagedRrReplay {
             return this.status();
         if (!hasExited(child)) {
             child.kill('SIGTERM');
-            const deadline = Date.now() + 1_500;
-            while (!hasExited(child) && Date.now() < deadline)
-                await delay(50);
-            if (!hasExited(child)) {
+            // Bound the wait by the actual exit event so stop() never resolves
+            // while the owned replay process is still alive.
+            const exitedAfterTerm = await waitForExit(child, SIGTERM_GRACE_MS);
+            if (!exitedAfterTerm) {
                 child.kill('SIGKILL');
-                await delay(50);
+                await waitForExit(child, SIGKILL_GRACE_MS);
             }
         }
         this.child = undefined;

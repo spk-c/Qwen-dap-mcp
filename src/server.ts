@@ -1,5 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { DapSessionRegistry } from './dap/session-registry.js';
+import type { DapSessionRegistryOptions } from './dap/session-registry.js';
+import { logger } from './logger.js';
 import { registerAgentDiagnosticTools } from './tools/agent-diagnostics.js';
 import { registerAdvancedRuntimeTools } from './tools/advanced-runtime.js';
 import { registerDifferentialTools } from './tools/register-differential-tools.js';
@@ -23,8 +25,11 @@ export function adapterDoctorGuidance(mode: string) {
     }
     return 'Use debug_adapter_doctor to inspect resolved profile/capabilities.';
 }
-export function createServer() {
-    const sessions = new DapSessionRegistry();
+export type CreateServerOptions = {
+    registryOptions?: DapSessionRegistryOptions;
+};
+export function createServer(options: CreateServerOptions = {}) {
+    const sessions = new DapSessionRegistry(options.registryOptions ?? {});
     const session = sessions.createRoutedSession();
     const toolsetMode = resolveToolsetMode();
     const server = new McpServer({
@@ -52,7 +57,15 @@ export function createServer() {
     registerDumpTools(registrationServer, session);
     const closeServer = server.close.bind(server);
     server.close = async () => {
-        await sessions.closeAll(false);
+        const results = await sessions.closeAll(false);
+        for (const result of results) {
+            if (!result.ok) {
+                logger.warn('DAP session teardown failed during server shutdown; its adapter process may still be running.', {
+                    sessionId: result.sessionId,
+                    error: result.error.message,
+                });
+            }
+        }
         await closeServer();
     };
     return server;

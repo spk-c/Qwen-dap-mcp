@@ -141,13 +141,25 @@ export class DapSessionRegistry {
      */
     async closeAll(terminateDebuggees = false) {
         const entries = [...this.sessions.entries()];
-        await Promise.allSettled(entries.map(async ([sessionId, session]) => {
+        const settled = await Promise.allSettled(entries.map(async ([sessionId, session]) => {
             await session.disconnect(terminateDebuggees);
             if (sessionId !== this.defaultSessionId) {
                 this.sessions.delete(sessionId);
                 this.activeRequestCounts.delete(sessionId);
             }
         }));
+        return entries.map(([sessionId], index) => {
+            const outcome = settled[index];
+            if (outcome.status === 'fulfilled') {
+                return { sessionId, ok: true };
+            }
+            const reason = outcome.reason;
+            return {
+                sessionId,
+                ok: false,
+                error: reason instanceof Error ? reason : new Error(String(reason)),
+            };
+        });
     }
     /**
      * Return a stable object that dynamically delegates every property/method to

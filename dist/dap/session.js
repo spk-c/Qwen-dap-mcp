@@ -6,6 +6,10 @@ const MAX_READ_MEMORY_BYTES = 1024 * 1024;
 const MAX_DISASSEMBLY_INSTRUCTIONS = 10_000;
 const MAX_STACK_TRACE_LEVELS = 200;
 const MAX_RELATIVE_DAP_OFFSET = 2_147_483_647;
+// Mirrors the 1000..120000 bound shared by every requestTimeoutMs tool schema,
+// so direct DapSession.start() callers cannot bypass the validated contract.
+const REQUEST_TIMEOUT_MS_MIN = 1_000;
+const REQUEST_TIMEOUT_MS_MAX = 120_000;
 function assertSafeIntegerInRange(name, value, min, max) {
     if (!Number.isSafeInteger(value) || value < min || value > max) {
         throw new DapError(`${name} must be a safe integer between ${min} and ${max}; received ${String(value)}`);
@@ -56,6 +60,9 @@ export class DapSession {
     dataBreakpoints = [];
     requestTimeoutMs = 15_000;
     async start(options) {
+        if (options.requestTimeoutMs !== undefined) {
+            assertSafeIntegerInRange('requestTimeoutMs', options.requestTimeoutMs, REQUEST_TIMEOUT_MS_MIN, REQUEST_TIMEOUT_MS_MAX);
+        }
         await this.reset();
         this.requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
         await this.connection.start({
