@@ -199,3 +199,22 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** `instructionMatch` ist neues optionales Output-Feld — Clients sehen es erst nach Upgrade; keine Breaking-Änderung.
 
 ---
+
+### P1.03 — F-18 Autonomous-Agent-State
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `validateAutonomousAgentState` prüfte nur schemaVersion, iteration/maxIterations, Fingerprints, History-Länge und „impossible iteration“ — unbekannte Status, nicht-monotone History, ungültige phase/verdict/fingerprint/summary-Werte, fehlerhafte importierte Basen (rootBaseline/activeBaseline) und terminale Zustände ohne konsistente Abschluss-Verifikation liefen ungeprüft durch.
+- **Fix:**
+  - `STATE_STATUSES`, `HISTORY_PHASES`, `HISTORY_VERDICTS` und `HISTORY_FINGERPRINT_RE` spiegeln die zod-Schemas aus `src/tools/agent-diagnostics.ts` (Sync-Kommentar verankert).
+  - Neues `validateBaselineShape(baseline, label)` prüft rootBaseline/activeBaseline: classification, crashLikely, faultFunction, projectFunction, projectLine (nicht-negative Integer), hypothesisKinds/suspiciousNames (String-Arrays), projectSourcePath (String wenn gesetzt).
+  - History-Validierung: monotone nicht-fallende Iterationen, phase ∈ {diagnosis, verification}, Fingerprint `/^[0-9a-f]{8,64}$/`, Verifikations-Einträge verlangen verdict ∈ {fixed, not-fixed, changed-failure, inconclusive}, summary muss String sein.
+  - Terminale Zustände (`fixed`, `budget-exhausted`, `blocked`) verlangen einen finalen Verifikations-Eintrag; `fixed` verlangt verdict `fixed`.
+- **Betroffene Dateien:** `src/diagnostics/autonomous-cycle.ts` (+ generierte Spiegel), `test/autonomous-cycle-regression.test.mjs` (+4 Tests)
+- **Commit:** `ef5d9c0` `fix(diagnostics): validate autonomous state enums, baseline shapes and terminal coherence`
+- **Testkommando/Ergebnis:** `node --test test/autonomous-cycle-regression.test.mjs` → 22/22 pass; `npm run check` → **250 Tests, 244 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** unbekannter Status, nicht-monotone History, falsche phase/verdict/fingerprint/summary, terminaler Zustand ohne finale Verifikation, `fixed` mit falschem verdict, fehlerhafte importierte Basen (projectLine als String, hypothesisKinds nicht-Array, null), vollständiger Lebenszyklus bleibt gültig
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** ältere, gespeicherte States, die gegen die neuen Prüfungen verstoßen, werden jetzt explizit abgelehnt statt stillschweigend akzeptiert (bewusste Verschärfung gemäß DoD „invalid state rejected“); generierte Zyklenstates bleiben alle gültig (Lebenszyklus-Test).
+
+---
