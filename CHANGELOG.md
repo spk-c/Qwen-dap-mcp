@@ -24,8 +24,8 @@ Maintenance release driven by the 2026-11-28 deep code audit (`docs/bug-audit-20
 
 ### Testing, coverage and benchmarks
 
-- Test suite grown to 446 tests (435 pass, 11 environment-gated skips) including a rich fake-DAP fixture adapter with 17 behavior switches covering real session runtime paths and the `debug_adopt_child` handler.
-- Coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.76 / 88.36 / 83.59 respectively).
+- Test suite grown to 448 tests (437 pass, 11 environment-gated skips) including a rich fake-DAP fixture adapter with 17 behavior switches covering real session runtime paths and the `debug_adopt_child` handler.
+- Coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.71 / 88.43 / 83.37 respectively).
 - Seeded stress suite with 100+ adapter lifecycles and bounded resource tracking; native `rr` record/replay E2E; Windows minidump E2E on non-CodeLLDB hosts; opt-in local model E2E with structured Qwen trace verification.
 - Transport benchmark with warmup, repeats, p99, CPU/RSS and baseline comparison; end-to-end workflow benchmark; bridge-side evidence hotspot profiling.
 

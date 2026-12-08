@@ -1361,3 +1361,40 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 CI-Neulauf von PR #81 abwarten (inkl. Ubuntu-Coverage-Job, der drei Linux-only-Tests und `native-linux-rr` nach `perf_event_paranoid=1`) → Squash-Merge nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
 
 ---
+
+### CI-Fixbatch #2 nach zweitem CI-Lauf: Spawn-Confirm-Fenster, Startup-Event-Buffer, rr-PMU-Skip (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** P4.07 — zweiter CI-Lauf (HEAD `63b1af2`, PR [#81](https://github.com/spk-c/Qwen-dap-mcp/pull/81)): 7 rote Zellen — `test (ubuntu-latest, 20/22/24)`, `test (windows-latest, 20)`, `coverage`, `native-linux-rr`, `claude-codex`; grün: Windows 22/24, beide MCP-Client-Handshake-Jobs, `native-linux` (gdb/lldb-dap), `native-windows-codelldb`.
+- **Befund:**
+  - **Test 32 (`adapter-spawn-error-regression`, „a non-executable file fails with an executable-format hint (EFTYPE/ENOEXEC)"):** ubuntu 20/22/24 + claude-codex (Node 22): glibc ≥ 2.24 `posix_spawn` meldet Erfolg auch bei exec-Fehler; der Child exittet eine Tick nach dem `spawn`-Event mit 127. Der alte Code resolved `start()` sofort bei `spawn` → `assert.rejects` lief in „Missing expected rejection". Windows/Node 20: synchroner Spawn-Throw mit barem libuv-Code `UNKNOWN` (ERROR_BAD_EXE_FORMAT ohne Mapping) → kein Format-Hint → Test rot; Windows 22/24 (`EFTYPE`) grün.
+  - **Coverage-Job:** `not ok 32` + `# fail 1` — derselbe Test; die Coverage-Werte selbst (CI: 88.95/84.12/89.54) lagen über den Schwellen 70/76/80.
+  - **`native-linux-rr`:** `rr record` scheiterte mit `Unable to open performance counter with 'perf_event_open'; are hardware perf events available?` (ENOENT). `perf_event_paranoid=1` (Fixbatch #1) reichte nicht: Azure-Hosted-Runners exponieren je nach Konfiguration nur Software-/msr-/Tracepoint-Quellen ohne `cpu`-Hardware-PMU (runner-images #11789; rr' eigene CI nutzt self-hosted AWS mit paranoid=0).
+  - **P1.10-Regression durch das Confirm-Fenster (lokal, erster Gate-Lauf):** Das 50-ms-Fenster verzögert das `resolve` von `start()`; die stdin-destroy-Fixture emittiert ihr `ready`-Event vor dem Resolve → `waitForEvent` (registriert danach) verlor es → Test lief in „DAP adapter exited while waiting for event 'ready'".
+- **Änderungen:**
+  - `src/dap/connection.ts` — Spawn-Confirm-Fenster (`SPAWN_CONFIRM_WINDOW_MS = 50`): nach dem `spawn`-Event wird bestätigt, dass der Child noch lebt, bevor `start()` resolved; Early-Exit → `failStart` mit Exit-Detail (127 → „not a valid executable for this platform", sonst „exited during startup (…)"); sync-Throw-Pfade (Windows) normalisieren den Hint. Startup-Window-Buffer (`startSettled`/`startupWindow`, Cap 200): Events im Fenster werden gesammelt; `waitForEvent` replayt sie direkt nach der Registrierung — behebt die P1.10-Regression.
+  - `src/dap/errors.ts` — `spawnFailureHint`: `UNKNOWN` (Node-20-libuv auf Windows) fällt unter denselben Format-Hint wie `ENOEXEC`/`EFTYPE`.
+  - `src/adapters/rr.ts` — neue Option `rrArgs?: string[]`, zwischen `record` und `-o traceDir` eingefügt.
+  - `integration/rr-native.mjs` — `detectHardwarePmu()` prüft `/sys/bus/event_source/devices` auf `cpu`- oder `*pmu*`-Quellen; `rrTestSkip()` skippt die Record/Replay-Tests mit konkretem Host-Grund; `recordFixture` übergibt `rrArgs: ['-F']` (Xen-PMI-, freeze_on_smi- und Zen-SpecLockMap-Checkpoints).
+  - `.github/workflows/native-debug.yml` — `native-linux-rr`: `kernel.perf_event_paranoid=0`, `kernel.yama.ptrace_scope=0`, `kernel.apparmor_restrict_unprivileged_userns=0` (spiegelt rr' github-actions-test.sh) mit Echo der Werte; neuer Schritt „Show perf PMU environment" (uname, event_source-Geräte, dmesg-Filter, lscpu).
+  - `test/adapter-spawn-error-regression.test.mjs` — zwei neue Tests: Early-Exit-127-after-spawn-Rejection + gesunder Restart danach; Exit-3-Startup-Detail.
+  - `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md` — Testzahl auf 448 (437 pass, 11 skip) und Coverage auf 86.71/88.43/83.37 aktualisiert; Spawn-Confirm-Fenster + Startup-Event-Buffer in der Doku erwähnt.
+  - `roadmap.md` — P4.05 und P4.06 auf `[x]` gesetzt (Final-Review + RC-Abnahmebericht sind durch).
+- **Betroffene Dateien:** `src/dap/connection.ts`, `src/dap/connection.js`, `dist/dap/connection.js`, `src/dap/errors.ts`, `src/dap/errors.js`, `dist/dap/errors.js`, `src/adapters/rr.ts`, `src/adapters/rr.js`, `dist/adapters/rr.js`, `integration/rr-native.mjs`, `.github/workflows/native-debug.yml`, `test/adapter-spawn-error-regression.test.mjs`, `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** `b660ee4` `fix(dap): confirm spawn health within a short window before start resolves`; `6f90f8b` `fix(adapters): pass rr record flags and skip replay without a hardware PMU`; Doku-Commit siehe Git-Log.
+- **Testkommando/Ergebnis:**
+  - `node --test test/adapter-spawn-error-regression.test.mjs test/rr-subprocess-regression.test.mjs` → 15 Tests, 6 pass, 0 fail, 9 skip (win32; POSIX-/rr-Tests skippen wie dokumentiert).
+  - Erster Gate-Lauf nach dem Confirm-Fenster → 1 fail (P1.10 stdin-destroy, s. Befund) → Startup-Window-Buffer → `node --test test/transport-abort-regression.test.mjs test/adapter-spawn-error-regression.test.mjs test/transport-regression.test.mjs` → 31 Tests, 30 pass, 0 fail, 1 skip.
+  - Volles Gate `npm run check` → Exit 0: 52 Module ohne `@ts-nocheck`, strict-budget 0 Diagnosen, **448 Tests / 437 pass / 0 fail / 11 skip**, check:docs 43 Links, check:package 0.20.0/52.
+  - `npm run test:coverage` → Exit 0, all files **86.71 % Zeilen / 83.37 % Branches / 88.43 % Funktionen** (Schwellen 70/76/80).
+- **Exit-Code:** 0
+- **Plattform:** win32 (lokal), ubuntu-24.04 + windows-2022 (CI)
+- **Offene Risiken:** rr auf GitHub-Runnern hängt weiterhin von der vPMU-Exposition ab; falls auch paranoid=0 nicht genügt, skippen die Record/Replay-Tests mit konkretem PMU-Grund statt undurchsichtig zu scheitern (Der „Show perf PMU environment"-Schritt zeigt den Runner-Zustand im Log). Windows-Node-20-Verhalten (`UNKNOWN`-Hint) ist erst über den CI-Neulauf belegbar.
+
+---
+
+### Nächste konkrete Aktion (Stand CI-Fixbatch #2):
+
+CI-Neulauf von PR #81 abwarten (ubuntu 20/22/24 + Windows 20 + Coverage + `native-linux-rr` + claude-codex) → bei Grün: Squash-Merge nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
+
+---

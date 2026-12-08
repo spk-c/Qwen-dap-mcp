@@ -9,7 +9,7 @@ This release completes the v0.20.0 roadmap for [spk-c/Qwen-dap-mcp](https://gith
 - **Cross-platform adapter spawning:** JavaScript adapters now run through the Node runtime on every platform (fixes Windows `EFTYPE`/`EINVAL`), with actionable spawn diagnostics and complete CodeLLDB search paths.
 - **Extension self-sufficiency:** the Qwen extension bundles its runtime dependencies and starts without a separate npm install.
 - **Security:** log redaction (JWTs, URL userinfo, session keys), schema-bounded tool inputs, bounded JSON depth/hypotheses, HOL Guard sanitization, and a policy matrix for profiles, toolsets, child opt-in, remote allowlist and inspect-only DAP policy. `npm audit` reports 0 advisories.
-- **Quality gates:** 446 tests (435 pass, 11 environment-gated skips), coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.76 / 88.36 / 83.59), seeded 100+ lifecycle stress suite, native `rr` and Windows minidump E2E, transport/workflow/hotspot benchmarks.
+- **Quality gates:** 448 tests (437 pass, 11 environment-gated skips), coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.71 / 88.43 / 83.37), seeded 100+ lifecycle stress suite, native `rr` and Windows minidump E2E, transport/workflow/hotspot benchmarks.
 - **CI and supply chain:** all 10 workflows SHA-pinned with explicit timeouts; dependencies bumped within range (MCP SDK 2.5.0, zod 4.6.7, @types/node 26.6.11); reproducible build verified (`git diff --exit-code -- dist src` after a double build) and the tarball smoke test installs and handshakes from the published archive.
 
 ## Breaking changes
