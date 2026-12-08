@@ -48,3 +48,21 @@ The model provider (cloud vs local model) is separate from where the MCP server 
 ## Verification
 
 `npm run test:clients` validates example configurations and performs a real MCP **stdio initialize + tools/list handshake** with synthetic client identities (Claude Code, Codex, Gemini CLI). The test proves the shared protocol endpoint behaves correctly; it does **not** impersonate genuine commercial clients, log into them, install proprietary CLIs, or attach to a native process. Dedicated adapter E2E tests cover local debugger integrations separately.
+
+## Verified client versions and support levels
+
+Two distinct verification levels exist — do not conflate them:
+
+1. **Protocol-level identity smoke** (`npm run test:clients`, every OS): a real stdio MCP handshake with synthetic `clientInfo` identities. Proves the shared endpoint, not client behavior.
+2. **Real CLI registration** (`.github/workflows/client-cli.yml`, ubuntu-24.04 / Node 24, no credentials): the pinned genuine executables `@anthropic-ai/claude-code@2.1.316` and `@openai/codex@0.166.0` register the server (`claude mcp add` / `codex mcp add`) and report it back (`claude mcp list` must print `Connected`).
+
+Current status per client:
+
+| Client | Level | Version(s) | Result |
+| --- | --- | --- | --- |
+| Claude Code | Real CLI registration + handshake | CI pin `2.1.316`; also verified locally with `2.1.247` (win32, 2026-12-08) | `claude mcp list` → `✔ Connected` in CI and locally |
+| OpenAI Codex CLI | Real CLI registration | CI pin `0.166.0`; also verified locally with `0.174.0` (win32, 2026-12-08) | Registered, status `enabled` (Codex connects on demand, not at `list` time) |
+| Qwen Code | Real extension + headless `--mcp-config` E2E; real `qwen mcp add` (project scope) | `0.29.6` (win32, 2026-12-08) | Registration written to `.qwen/settings.json` and accepted without approval. CLI quirks at 0.29.6: `qwen mcp list` shows user-scope servers only, and `qwen mcp reconnect <name>` rejects its own positional argument |
+| Gemini CLI | Identity smoke + example config check | not pinned (not installed on the local machine) | Handshake green; no genuine CLI job yet |
+| Cursor | Example config format check | — | `.cursor/mcp.json` example validated by `test:clients`; no real execution available locally |
+| VS Code Copilot | Example config format check | — | `.vscode/mcp.json` (`servers` key) validated by `test:clients`; no real execution available locally |

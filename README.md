@@ -126,7 +126,7 @@ Update the npm-backed Qwen extension using the extension manager in your install
 | GitHub Copilot in VS Code | `.vscode/mcp.json` `servers` | MCP tools in Agent mode |
 | Browser-only / cloud task | Not direct local stdio | Requires independent secure execution path |
 
-The project includes **automatic protocol-level stdio initialize + tools/list smoke tests** with Claude Code, Codex CLI and Gemini client identities. These prove the shared MCP server protocol and example configuration consistency, not full end-to-end verification inside proprietary client applications. Native debugger E2E checks run separately. Run `npm run test:clients` from a built checkout.
+The project includes **automatic protocol-level stdio initialize + tools/list smoke tests** with Claude Code, Codex CLI and Gemini client identities. These prove the shared MCP server protocol and example configuration consistency, not full end-to-end verification inside proprietary client applications. Native debugger E2E checks run separately. Run `npm run test:clients` from a built checkout. Genuine CLI registration is additionally verified in CI with pinned Claude Code 2.1.316 and Codex CLI 0.166.0; see the [verified client versions and support levels](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/clients/other-clients.md) table.
 
 ## 30-second example
 
