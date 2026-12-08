@@ -823,7 +823,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Rote Phase:** 2 rote Zustände bestätigt (`EFTYPE` als rohes Error statt DapError; leere `Searched:`-Liste), nach Fix+Build grün.
 - **Lokaler Smoke-Test (DoD):** `debug_adapter_doctor` `mode=all` gegen die echte Maschine (Subprozess `src/index.js`, Toolset full, HOL Guard aus): `isError=false`; **lldb-dap via PATH gefunden** (`C:\Program Files\LLVM\bin\lldb-dap.exe`); CodeLLDB/GDB als fehlend mit actionable Fehlermeldungen inkl. vollständiger `Searched:`-Liste (nach Fix inkl. `.vscode\extensions`); rr korrekt als Linux-only gemeldet; Security-Profil-Snapshot (local-debug + Overrides) korrekt.
 - **Betroffene Dateien:** `src/dap/errors.ts`, `src/dap/connection.ts`, `src/adapters/rr-replay.ts`, `src/adapters/codelldb.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `test/adapter-spawn-error-regression.test.mjs`, `test/adapter-config-regression.test.mjs`, `roadmap.md`
-- **Commit:** (wird nach dem Commit nachgetragen)
+- **Commit:** `dd925c9` `fix(dap): surface actionable spawn diagnostics and complete CodeLLDB searched paths`
 - **Testkommando/Ergebnis:** `node --test test/adapter-spawn-error-regression.test.mjs test/adapter-config-regression.test.mjs` → rot (2 Fehler) → nach Fix+Build **alle grün**; `npm run check` → **390 Tests, 380 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
 - **Exit-Code:** 0
 - **Plattform:** win32
