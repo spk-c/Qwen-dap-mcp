@@ -47,7 +47,9 @@ export class DapSessionRegistry {
         if (!Number.isSafeInteger(this.maxSessions) || this.maxSessions < 1 || this.maxSessions > 64) {
             throw new DapError(`maxSessions must be an integer between 1 and 64; received ${String(this.maxSessions)}`);
         }
-        this.sessions.set(this.defaultSessionId, this.sessionFactory());
+        const defaultSession = this.sessionFactory();
+        defaultSession.sessionId = this.defaultSessionId;
+        this.sessions.set(this.defaultSessionId, defaultSession);
     }
     create(requestedSessionId?: string) {
         if (this.sessions.size >= this.maxSessions) {
@@ -59,6 +61,7 @@ export class DapSessionRegistry {
             throw new DapError(`DAP session '${sessionId}' already exists.`);
         }
         const session = this.sessionFactory();
+        session.sessionId = sessionId;
         this.sessions.set(sessionId, session);
         return { sessionId, session };
     }

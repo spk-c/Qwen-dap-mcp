@@ -243,7 +243,14 @@ export function registerDebugTools(server, session) {
             timeoutMs: z.number().int().min(1000).max(120000).default(15000),
         }),
     }, wrap(async ({ action, threadId, waitForStop, timeoutMs }) => session.step(action, threadId, waitForStop, timeoutMs)));
-    server.registerTool('debug_threads', { title: 'List Threads', description: 'List threads in the current debuggee.' }, async () => {
+    server.registerTool('debug_threads', {
+        title: 'List Threads',
+        description: 'List threads in the current debuggee. The session must be launched, attached, or opened as a dump; thread IDs from this list feed debug_stack, debug_pause, debug_continue, and debug_step.',
+        // An explicit (empty) inputSchema is required so the MCP SDK executor
+        // passes parsed arguments to the handler; without it the session-routing
+        // proxy cannot see or strip the optional sessionId argument.
+        inputSchema: z.object({}),
+    }, async () => {
         try {
             return result(await session.threads());
         }
@@ -253,7 +260,7 @@ export function registerDebugTools(server, session) {
     });
     server.registerTool('debug_stack', {
         title: 'Read Stack Trace',
-        description: 'Read stack frames for a thread.',
+        description: 'Read stack frames for a stopped thread, starting at startFrame and bounded by levels. The returned frame IDs feed debug_scopes, debug_variables, debug_evaluate, and disassembly.',
         inputSchema: z.object({
             threadId: z.number().int().positive(),
             startFrame: z.number().int().nonnegative().default(0),
@@ -340,8 +347,12 @@ export function registerDebugTools(server, session) {
         description: 'Inspect debugger lifecycle state, the selected stop, recent DAP events, and bounded adapter stderr without changing target execution. Use this to determine whether a session is initialized, running, stopped, postmortem, exited, or failed before choosing another debug tool; it is diagnostic only and does not resume, launch, attach, or terminate the debuggee.',
         annotations: READ_ONLY_LOCAL_TOOL_ANNOTATIONS,
         outputSchema: debugStatusOutputSchema,
+        // An explicit (empty) inputSchema is required so the MCP SDK executor
+        // passes parsed arguments to the handler; without it the session-routing
+        // proxy cannot see or strip the optional sessionId argument.
+        inputSchema: z.object({}),
     }, async () => structuredResult(session.snapshot()));
-    server.registerTool('debug_events', { title: 'Recent DAP Events', description: 'Return recent asynchronous DAP events.', inputSchema: z.object({ limit: z.number().int().positive().max(200).default(25) }) }, wrap(async ({ limit }) => session.connection.recentEvents.slice(-limit)));
+    server.registerTool('debug_events', { title: 'Recent DAP Events', description: 'Return the most recent asynchronous DAP events, bounded by limit. Use this to inspect stopped, continued, output, exited, and terminated progress that no explicit tool result covers.', inputSchema: z.object({ limit: z.number().int().positive().max(200).default(25) }) }, wrap(async ({ limit }) => session.connection.recentEvents.slice(-limit)));
     server.registerTool('debug_disconnect', {
         title: 'Disconnect Debugger',
         description: 'End the active DAP session and stop its local adapter process. Use this when debugging is finished or the session must be reset; do not call it when more runtime evidence is still needed. With terminateDebuggee=true it may also terminate a live target process, so this operation can destroy the current runtime state and cannot be treated as read-only.',

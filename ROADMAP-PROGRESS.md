@@ -763,10 +763,38 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   4. Alle `docs/*.md`-Links des Skills existieren im Repo.
   5. Default-Toolset (ohne Env-Overrides, Profil-Env gelöscht) exponiert exakt die 18 Agent-Tools.
 - **Betroffene Dateien:** `skills/native-runtime-debug/SKILL.md` (Neufassung), neu `test/skill-tool-consistency.test.mjs`
-- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Commit:** `ba897bd` `docs(skill): restructure native-runtime-debug around the real 18-tool agent surface`
 - **Testkommando/Ergebnis:** `node --test test/skill-tool-consistency.test.mjs` → **5/5 pass** (nach Pfad-Korrektur im Test: `dirname(fileURLToPath(new URL('../',…)))` schnitt das Repo-Root wegen Trailing-Separator ab); `npm run check` → **381 Tests, 372 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
 - **Exit-Code:** 0
 - **Plattform:** win32
 - **Offene Risiken:** keine; die Tool-Namen sind jetzt durch den Konsistenz-Test an `src/toolset.js` und das echte `tools/list` verankert — künftige Toolset-Änderungen brechen den Test, bis Skill und Tier-Listen nachgezogen werden.
+
+---
+
+### P3.03 — Agent-Toolset und MCP-Schema
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** 18 Default-Tools erhalten, forensics/full exakt inventarisieren, keine doppelten Namen, präzise Zod-Schemas/Descriptions/annotations, konsistente Errors und kompatible strukturierte Resultate. Tests für initialize, tools/list, tools/call, falsche Parameter, unbekannte Tools, Cancel und Shutdown. DoD: bestehende Clients weiterhin kompatibel.
+- **Inventur (verifiziert):** full = **68** Tools (keine doppelten Namen), forensics = **31** (18 Agent + 13), agent = **18** (unverändert). Alle 68 haben Description; **66 von 68** nehmen an der sessionId-Routing teil (`debug_sessions` owns sein eigenes `sessionId`-Feld, `debug_compare_runs` owns zwei unabhängige Session-IDs).
+- **Befunde und Fixes:**
+  1. **BUG (kritisch): `debug_status` und `debug_threads` hatten kein `inputSchema`.** Der SDK-Executor (`createToolExecutor`) ruft Handler ohne `inputSchema` nur mit `(ctx)` statt `(args, ctx)` auf — das von `routeSessionToolRegistrar` injizierte `sessionId` wurde damit **stille verworfen**; beide Tools trafen immer die Default-Session. Empirisch: `executor({sessionId:'probe-a'})` → `adapterRunning: true` (Default-Session), korrekt geroutet → `false` (Probe-Session). Fix: explizites `inputSchema: z.object({})` bei beiden Tools (mit Quellkommentar); `sessionId` wird jetzt advertised und geroutet.
+  2. **BUG: MCP-Cancel war nicht in den DAP-Operation-Kontext verdrahtet.** `notifications/cancelled` bremsste den SDK-Request-Controller ab (Antwort verworfen), laufende DAP-Requests liefen aber bis zu `requestTimeoutMs` weiter. Fix: `routeSessionToolRegistrar` wickelt jeden `debug_*`-Handler in `runWithDapOperationContext({label: 'mcp:<name>', signal: ctx.mcpReq.signal})` — Cancel bricht jetzt pending DAP-Requests/Event-Waits ab (`cancelled by mcp:<tool>`), vorab abgebrochene Requests scheitern sofort. `debug_sessions`/`debug_compare_runs` behalten ihren Argument-Vertrag (sessionId gehört zum Tool bzw. zu zwei Sessions), erhalten aber ebenfalls die Operation-Kontext-Wiring.
+  3. **Observability: Session-ID war im Status-Output unsichtbar.** `DapSession` bekam ein optionales `sessionId`-Feld (von `DapSessionRegistry` bei Konstruktion/Create gesetzt), inclusiver `snapshot()` — additiv und catchall-kompatibel; `debug_status` beweist damit, welche Session ein gerouteter Call erreicht hat.
+  4. `debug_compare_runs` war das einzige Tool ohne `title` → `title: 'Compare Runtime Evidence'` ergänzt.
+  5. Descriptions präzisiert: `debug_threads` (Thread-IDs ernähren stack/pause/continue/step), `debug_stack` (Frame-IDs ernähren scopes/variables/evaluate/Disassembly), `debug_events` (stopped/continued/output/exited/terminated-Progress).
+- **Neue Fixture:** `fixtures/fake-dap-adapter-pending-threads.mjs` — deterministischer Adapter, dessen `threads`-Request nie antwortet (Cancel-Test gegen einen echt pending DAP-Request).
+- **Neue Testsuite `test/mcp-protocol-regression.test.mjs` (5 Tests):**
+  1. sessionId-Routing von `debug_status`/`debug_threads` über den echten SDK-Executor (in-process): Probe-Session ohne Adapter vs. Default-Session mit Adapter; Status exponiert die geroutete `sessionId`.
+  2. Cancel-Wiring: vorab abgebrochenes Signal → Rejection `/cancelled/i`; Mid-Call-Abort (250 ms) gegen pending `threads` → errorResult `/cancelled/i` deutlich unter dem 2000-ms-Request-Timeout.
+  3. Protokoll-Fehler: Schema-Verstoß (`limit: 0`) → Tool-Error-Result „Input validation error"; unbekanntes Tool → JSON-RPC-InvalidParams „not found"; Server bleibt gesund.
+  4. Wire-Cancel: `debug_snapshot` + `notifications/cancelled` → keine Antwort für die ID, `debug_status` weiterhin gesund, stdin-EOF → Exit 0.
+  5. Inventur: 68 eindeutige Tools, alle mit title+description+object-`inputSchema`; 66 advertising `sessionId` (alle gerouteten Tools inkl. `debug_status`/`debug_threads`).
+- **Rote Phase:** 4/5 Tests scheiterten vor dem Fix (Routing `true !== false`; fehlende Rejection; Wire-Test brauchte Full-Tier für `debug_start`/`debug_events` — im Test korrigiert; `debug_compare_runs` ohne title). Nach Fix+Build 5/5 grün. Zwei Test-Korrekturen während Rot: Invalid-Params rendert als Tool-Error-Result (nicht als JSON-RPC-Fehler) — Assertion korrigiert; unhandled Rejection des cancelten Snapshot-Promise — Catch ergänzt.
+- **Betroffene Dateien:** `src/tools/register-debug-tools.ts`, `src/tools/session-routing.ts`, `src/tools/register-differential-tools.ts`, `src/dap/session.ts`, `src/dap/session-registry.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `fixtures/fake-dap-adapter-pending-threads.mjs`, neu `test/mcp-protocol-regression.test.mjs`
+- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Testkommando/Ergebnis:** `node --test test/mcp-protocol-regression.test.mjs` → rot 1/5 pass, nach Fix+Build **5/5 pass**; `npm run check` → **386 Tests, 377 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** `sessionId` im Status ist additiv (optionales Feld) — strikte Snapshot-Konsumenten bleiben unaffected (catchall-Schemas). Omit-Verhalten unverändert: ohne `sessionId` wird die Default-Session benutzt (Abwärtskompatibilität). `debug_compare_runs`/`debug_sessions` behalten ihren Original-Argument-Vertrag; nur das Operation-Kontext-Wiring (Cancel-Propagation) kam dazu.
 
 ---

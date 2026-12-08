@@ -80,6 +80,9 @@ export class DapSession {
     stateUncertain = false;
     activeRequest?: 'launch' | 'attach';
     adapterId?: string;
+    // Assigned by DapSessionRegistry so status output proves which session a
+    // routed call actually reached. Standalone sessions stay undefined.
+    sessionId?: string;
     capabilities?: DebugProtocol.Capabilities;
     dataBreakpoints: DebugProtocol.DataBreakpoint[] = [];
     requestTimeoutMs = 15_000;
@@ -445,6 +448,7 @@ export class DapSession {
     }
     snapshot() {
         return {
+            ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
             adapterRunning: this.connection.isRunning,
             ...(this.connection.pid === undefined ? {} : { adapterPid: this.connection.pid }),
             initialized: this.initialized,
