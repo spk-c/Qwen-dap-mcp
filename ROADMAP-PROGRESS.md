@@ -1393,8 +1393,35 @@ CI-Neulauf von PR #81 abwarten (inkl. Ubuntu-Coverage-Job, der drei Linux-only-T
 
 ---
 
-### Nächste konkrete Aktion (Stand CI-Fixbatch #2):
+### CI-Fixbatch #3: Release-Gate-Name und CodeQL-Sanitization-Fix (2026-12-08)
 
-CI-Neulauf von PR #81 abwarten (ubuntu 20/22/24 + Windows 20 + Coverage + `native-linux-rr` + claude-codex) → bei Grün: Squash-Merge nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** P4.07 — dritter CI-Lauf (HEAD `6c0513a`, PR [#81](https://github.com/spk-c/Qwen-dap-mcp/pull/81)): alle 8 Workflows `success`. Danach Release-Vorbereitung: `release.yml`-Gate gegen die actual Workflow-Namen prüfen, PR-Rollup-Vollständigkeit.
+- **Befund:**
+  - **`release.yml`-Gate veraltet:** Das Pflicht-Workflow-Gate matchte auf `"macOS native compatibility (experimental)"`; der Workflow heißt seit der Umbenennung nach v0.19.2 `macOS native compatibility` (`macos-native.yml:3`, im Run-Status bestätigt). Der nächste Release-Lauf wäre am Gate mit „Missing successful required workflow" gescheitert.
+  - **CI-Lauf für `93b8ec0`:** alle 8 Workflow-Runs `success` (CI, Native debugger end-to-end, Native postmortem E2E, Loopback GDB remote E2E, Windows CodeLLDB minidump E2E, macOS native compatibility, Real CLI MCP registration, CodeQL). Der macOS-Job wartete ~10 Min in der Queue (Runner-Knappheit), lief dann aber durch.
+  - **CodeQL-Status-Check `failure`:** 2 High-Severity-Alerts `js/incomplete-sanitization` — Alert #1 (state fixed) `src/adapters/codelldb-dump.js:15`, Alert #2 (state open) `src/adapters/codelldb-dump.ts:16`, beide seit 2026-11-01 auf main (`1f39c31`), Message: „This does not escape backslash characters in the input." Der PR hat die Dateien angefasst, daher zählten die Alerts als „new in this pull request".
+  - **Ursache:** `quoteLldbPath` kettenete `.replace(/\\/g, '/')` (Backslash→Slash-Konvertierung) + `.replace(/"/g, '\\"')` + `.replace(/\$/g, '\\$')`. CodeQL modelliert das Quote-Escaping als Sanitizer und bemängelt, dass Backslashes im Input nicht escapet, sondern konvertiert werden. Der Kommentar in `request-policy.ts` beschrieb bereits die beabsichtigte `\\`-Ausgabe — der Code lieferte `/`.
+- **Änderungen:**
+  - `.github/workflows/release.yml` — Pflicht-Gate matchet jetzt `"macOS native compatibility"`.
+  - `src/adapters/codelldb-dump.ts` (+ Spiegel) — `quoteLldbPath` escaped in einem Pass: `/[\\"]|\$/g` → vor jedes Treffer-Zeichen (`\`, `"`, `$`) ein Backslash. Windows-Pfade werden als `C:\\foo`-Paare in den LLDB-Command injiziert; `CODELLDB_DUMP_COMMAND` in `request-policy.ts` akzeptiert `\\`-Paare bereits (`\\["\\$]`).
+  - `test/adapter-config-regression.test.mjs` — +1 Test „escapes backslashes so Windows-style paths stay literal" (Temp-Fixture mit Backslash-Verzeichnis; rot vor dem Fix: alter Code lieferte 0 `\\`-Paare, weil alle Backslashes zu `/` wurden).
+  - `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md` — Testzahl 449 (438 pass, 11 skip), Coverage 86.80/83.43/88.36; Fixbatch-#2- und CodeQL-Erwähnungen ergänzt.
+- **Betroffene Dateien:** `.github/workflows/release.yml`, `src/adapters/codelldb-dump.ts`, `src/adapters/codelldb-dump.js`, `dist/adapters/codelldb-dump.js`, `test/adapter-config-regression.test.mjs`, `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md`, `ROADMAP-PROGRESS.md`
+- **Commit:** `93b8ec0` `ci(release): match the renamed macOS workflow in the release gate`; `ef740bd` `fix(adapters): escape backslashes, quotes and dollars in one pass for LLDB dump paths`; Doku-Commit siehe Git-Log.
+- **Testkommando/Ergebnis:**
+  - Gezielt: `node --test test/adapter-config-regression.test.mjs test/security.test.mjs` → 27 Tests, 27 pass, 0 fail, 0 skip (inkl. neuem Backslash-Test).
+  - Volles Gate `npm run check` → Exit 0: 52 Module ohne `@ts-nocheck`, strict-budget 0 Diagnosen, **449 Tests / 438 pass / 0 fail / 11 skip**, check:docs 43 Links, check:package 0.20.0/52.
+  - `npm run test:coverage` → Exit 0, all files **86.80 % Zeilen / 83.43 % Branches / 88.36 % Funktionen**; `codelldb-dump.js` 100.00/100.00/100.00.
+  - CI-Lauf für `93b8ec0`: 8/8 Workflow-Runs success. CodeQL-Alert-Clearance folgt mit dem Run für `ef740bd` (extern).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1 (lokal); ubuntu-24.04 + windows-2022 + macos-15 (CI)
+- **Offene Risiken:** Ob der CodeQL-Check für `ef740bd` grün wird (0 neue Alerts), erst nach dem Push belegbar — die 2 alten Alerts (#1 fixed, #2 open) sind main-seitig und schwinden, sobald die Analyse die Datei nicht mehr flaggt.
+
+---
+
+### Nächste konkrete Aktion (Stand CI-Fixbatch #3):
+
+CI-Run für `ef740bd` abwarten (inkl. CodeQL-Check → 0 neue Alerts erwartet) → bei Grün: Squash-Merge PR #81 nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
 
 ---
