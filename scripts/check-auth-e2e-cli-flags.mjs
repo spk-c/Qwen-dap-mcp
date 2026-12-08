@@ -2,10 +2,34 @@
 // Check CLI versions installed in CI can parse flags used by the gated paid E2E.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+
+// npm installs .cmd/.bat shims on Windows and PATH can surface an extensionless
+// POSIX shim first; Node >= 20.12 refuses to spawn .cmd without a shell (EINVAL).
+// Resolve the shim's JS entry point and launch it with the current node binary.
+function resolveSpawn(binary) {
+  if (process.platform !== 'win32') return {file: binary, prefix: [], shell: false};
+  const where = spawnSync('where.exe', [binary], {encoding: 'utf8', windowsHide: true, timeout: 5000});
+  if (!where.error && where.status === 0) {
+    for (const line of where.stdout.split(/\r?\n/)) {
+      const shim = line.trim();
+      if (!/\.cmd$/i.test(shim)) continue;
+      try {
+        const entry = readFileSync(shim, 'utf8').match(/node_modules[\\/]([^"]+?\.js)/);
+        if (entry) return {file: process.execPath, prefix: [join(dirname(shim), 'node_modules', entry[1])], shell: false};
+      }
+      catch { /* fall through to the shim itself */ }
+      return {file: shim, prefix: [], shell: true};
+    }
+  }
+  return {file: binary, prefix: [], shell: false};
+}
 
 function help(binary, args) {
-  const result = spawnSync(binary, args, {
-    encoding: 'utf8', shell: false, windowsHide: true,
+  const target = resolveSpawn(binary);
+  const result = spawnSync(target.file, [...target.prefix, ...args], {
+    encoding: 'utf8', shell: target.shell, windowsHide: true,
     timeout: 15_000, maxBuffer: 1024 * 1024,
     env: {...process.env, CI: '1', DISABLE_TELEMETRY: '1'},
   });
