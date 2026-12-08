@@ -1425,3 +1425,34 @@ CI-Neulauf von PR #81 abwarten (inkl. Ubuntu-Coverage-Job, der drei Linux-only-T
 CI-Run für `ef740bd` abwarten (inkl. CodeQL-Check → 0 neue Alerts erwartet) → bei Grün: Squash-Merge PR #81 nach `main` (`(#81)`) → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
 
 ---
+
+### CI-Fixbatch #4: rr-5.10.0-Quellbuild und CPU-Probe-Skip (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** P4.07 — PR #81 squash-merged als `def4570` auf `main`. Die main-Workflow-Läufe ergaben 11/12 successes; die einzige rote Zelle war `native-linux-rr` mit `[FATAL ./src/PerfCounters_x86.h:125:compute_cpu_microarch()] Intel CPU type 0xa06d0 unknown`. Das Release-Gate prüft alle 8 Pflicht-Workflows gegen den getaggten Commit — ein Tag auf `def4570` würde am Gate mit „Missing successful required workflow: Native debugger end-to-end" scheitern.
+- **Befund:**
+  - **Runner-CPU:** Der Azure-Runner exponierte `Intel(R) Xeon(R) 6975P-C` (Granite Rapids; 4 CPUs), rr aus Ubuntu noble als Package `5.7.0-2ubuntu0.24.04.1` (`rr version 5.7.0` im Job-Log). `git diff` zwischen `364badd` (Branch-HEAD) und `def4570` (Merge) ist leer — der Ausfall ist rein environmentspezifisch (Runner-CPU-Modell), keine Inhaltsregression.
+  - **rr-5.7.0-CPU-Tabelle:** `compute_x86_microarch_from_cpuid` switcht auf `cpu_type = eax & 0xF0FF0`; die Tabelle endet bei `0xb0670` (Raptor Lake) bzw. `0x806f0` (Sapphire Rapids). Granite Rapids (`0xa06d0` = family 6, model 0xad nach CPUID-Decode) fehlt → `CLEAN_FATAL() << "Intel CPU type ... unknown"` bereits während der Record-Initialisierung, vor jedem `-F`-Checkpoint.
+  - **Upstream-Fix:** Commit `0b91a148a` (2025-07-29, „add Granite Rapids support") ist Vorfahre von Tag `5.10.0` (erschienen 2026-10-15), aber nicht von 5.7.0/5.8.0/5.9.0 (verifiziert per `compare/0b91a148a...<tag>`: 5.10.0 `ahead_by=159`, die älteren `behind`). Ubuntu noble shippt nur 5.7.0.
+  - **Build-Rezept:** rr' eigene `github-actions-build.sh` nutzt `g++-multilib cmake g++ pkg-config zlib1g-dev python libacl1-dev ninja-build capnproto libcapnp-dev gdb lldb python3-pexpect libzstd1 libzstd-dev jq libc6-dbg` mit `cmake -G Ninja -DCMAKE_BUILD_TYPE=DEBUG -Dstaticlibs=FALSE`.
+- **Änderungen:**
+  - `.github/workflows/native-debug.yml` — `native-linux-rr`: Timeout 15→20 min. apt installiert `g++-multilib cmake ninja-build pkg-config libacl1-dev zlib1g-dev libzstd1 libzstd-dev capnproto libcapnp-dev python3` (nach rr' CI-Rezept); das apt-`rr`-Package entfällt. Neuer Schritt „Build rr 5.10.0 from source": Shallow-Clone von Tag `5.10.0`, `cmake -G Ninja -DCMAKE_BUILD_TYPE=DEBUG -Dstaticlibs=FALSE`, `cmake --build`, `sudo cmake --install` (`rr` landet in `/usr/local/bin/rr`, `librrpreload` via `$ORIGIN`-RPATH).
+  - `integration/rr-native.mjs` — CPU-Probe: bei `RUN_RR_TESTS=1` läuft beim Modul-Load ein einziger echter `rr record` (Fixture, `-F`, 60-s-Timeout). Scheitert er mit `CPU (type|family) ... unknown`, skippt `rrTestSkip()` die Record/Replay-Tests mit dem konkreten rr-Output (`rr <version> does not recognize this host CPU microarchitecture: ...`). Probe-Trace-Dir wird per `rmSync` aufgeräumt; andere Probe-Fehler werden von den Tests selbst gemeldet.
+  - `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md` — dritter CI-Follow-up erwähnt; Coverage-Werte auf den aktuellen Lauf aktualisiert.
+- **Betroffene Dateien:** `.github/workflows/native-debug.yml`, `integration/rr-native.mjs`, `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md`, `ROADMAP-PROGRESS.md`
+- **Commit:** `ci(native): build rr 5.10.0 from source and skip on unrecognized host CPUs`; Doku-Commit siehe Git-Log.
+- **Testkommando/Ergebnis:**
+  - `node --check integration/rr-native.mjs` → SYNTAX_OK.
+  - Volles Gate `npm run check` → Exit 0: 52 Module ohne `@ts-nocheck`, strict-budget 0 Diagnosen, **449 Tests / 438 pass / 0 fail / 11 skip**, check:docs 43 Links, check:package 0.20.0/52.
+  - `npm run test:coverage` → Exit 0, all files **86.79 % Zeilen / 83.38 % Branches / 88.36 % Funktionen** (Schwellen 70/76/80).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1 (lokal); ubuntu-24.04 (CI)
+- **Offene Risiken:** Der Quellbuild von rr 5.10.0 ist erst über den CI-Lauf des neuen PR belegbar (Build-Zeit auf 4-Core-Runnern < 5 min erwartet; Job-Timeout 20 min). Falls ein Runner-CPU-Modell auch 5.10.0 unbekannt ist, skippen die Record/Replay-Tests mit dem konkreten rr-Output statt undurchsichtig zu scheitern.
+
+---
+
+### Nächste konkrete Aktion (Stand CI-Fixbatch #4):
+
+PR für den rr-Quellbuild-Fix opened → CI-Lauf abwarten (inkl. `native-linux-rr` mit rr-5.10.0-Quellbuild) → bei Grün: Squash-Merge nach `main` → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
+
+---
