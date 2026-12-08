@@ -293,6 +293,36 @@ test('lifecycle locks are per-session: a busy session never blocks another one',
  assert.equal(await job,'busy-done');
 });
 
+test('120 seeded guarded lifecycles complete without lock leakage or retention',async()=>{
+ // P2.10: deterministic seed, 120 create→lifecycle→close cycles over real
+ // GuardedDapSession instances; the lifecycle marker always clears and the
+ // registry keeps no residue.
+ let state=0xC0DE;
+ const rand=(max)=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state%max;};
+ const operations=['start','attach','open-dump','launch','reset'];
+ const registry=new DapSessionRegistry();
+ const baselineHandles=process.getActiveResourcesInfo().length;
+ let completed=0;
+ try{
+  for(let i=0;i<120;i++){
+   const {sessionId,session}=registry.create();
+   const op=operations[rand(operations.length)];
+   const result=await session.runExclusiveLifecycle(op,async()=>'done-'+i);
+   assert.equal(result,'done-'+i);
+   assert.equal(session.snapshot().lifecycleOperation,undefined,'the lock is released after every lifecycle');
+   await registry.close(sessionId,false);
+   assert.equal(registry.has(sessionId),false);
+   completed++;
+  }
+ }finally{
+  await registry.closeAll();
+ }
+ assert.equal(completed,120);
+ assert.equal(registry.list().length,1,'only the default session remains');
+ assert.equal(registry.list()[0].activeRequests,0);
+ assert.ok(process.getActiveResourcesInfo().length<=baselineHandles+2,'no handle retention across 120 lifecycles');
+});
+
 test('a concurrent read reports the in-flight lifecycle operation without blocking',async()=>{
  const session=new GuardedDapSession();
  const gate=deferred();
