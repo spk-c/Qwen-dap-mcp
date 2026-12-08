@@ -1153,3 +1153,28 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Die vier offenen Dependabot-PRs (#77–#80) bleiben im Upstream-Repo offen — ein Merge erfordert explizite Freigabe. Der CI-Coverage-Lauf mit den neuen Schwellen steht erst nach dem Push an.
 
 ---
+
+### P4.03 — Reproduzierbares Build und Paket
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** `npm run build` zweimal, `git diff --exit-code -- dist src` auf Commit mit generierten Dateien, LF/CRLF prüfen. `npm run check:pack` und `npm pack` in temp; Tarball installieren und `node dist/index.js --help/--version` sowie MCP-Handshake aus installierter Kopie. Keine Dumps, Secrets oder lokalen `.qwen`-Konfigs im npm-Paket.
+- **Befund:**
+  - **Build-Impotenz:** zwei aufeinanderfolgende `npm run build`-Läufe (je „Built 52 TypeScript modules and generated JS mirrors"), danach `git diff --exit-code -- dist src` → **0** (Exit 0). Der committete Build bleibt synchron zum Source.
+  - **LF/CRLF:** `.gitattributes` setzt `* text=auto eol=lf`; `git ls-files --eol` zeigt für `dist/index.js`, `src/index.ts` und `scripts/check-package-tarball.mjs` durchgängig `i/lf` (Index LF). Der diff-freie Zustand nach dem Doppelbuild schließt CRLF-Churn als Regression aus.
+  - **Tarball-Gate (erster Lauf FEHLGESCHLAGEN):** `check:pack` meldete zwei Probleme durch den SDK-Bump auf 2.5.0: (1) neuer transitiver Baum `node_modules/@opentelemetry/api` (Abhängigkeit von `@modelcontextprotocol/server@2.5.0`, via `npm ls` bestätigt) nicht in der Bundled-Whitelist; (2) die `.js.map`-Verfallsregel griff auf die valide Upstream-Map `@opentelemetry/api/build/esm/api/context.js.map` (Begleit-`context.js` vorhanden, `sourcesContent` enthalten). Beides sind Gate-Prüfungen, keine Paketfehler.
+  - **Paket-Inhalt:** Top-Level-Einträge im Tarball ausschließlich `LICENSE, NOTICE, README.md, dist, node_modules, package.json, qwen-extension.json, scripts, skills`; keine Treffer für `.qwen`, `.dmp/.mdmp/.etl`, `.env`, `secret`, `token`, `Health-Report`, `compile_commands`, `.lsp.json`, `.bak` (1699 Dateien; `files`-Allowlist plus Gate-Prüfungen).
+  - **MCP-Protokoll-Beobachtung:** Der stdio-Server verpackt JSON **zeilenweise** (`JSON + '\n'`), nicht mit `Content-Length`-Framing — bestätigt durch `test/mcp-client-compat.test.mjs` und den erfolgreichen Handshake. Ein erster Handshake-Versuch mit Content-Length-Framing lieferte keine Antworten (Timeout).
+- **Änderungen:**
+  - `scripts/check-package-tarball.mjs` — (1) `node_modules/@opentelemetry/` in `bundledPrefixes` aufgenommen (legitime Laufzeitabhängigkeit des gebündelten SDK); (2) `.js.map`-Verfallsregel auf Nicht-Bundled-Pfade beschränkt (Upstream-Bundle darf valide Maps shippen, analog zur bestehenden `sourceMappingURL`-Ausnahme).
+- **Betroffene Dateien:** `scripts/check-package-tarball.mjs`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Tests:**
+  - `npm run check:pack` → **1699 Archive-Dateien verifiziert**, Extension-Manifest und Executable OK (nach den beiden Gate-Fixes).
+  - `npm pack` → `slp-dev1-qwen-dap-mcp-0.19.4.tgz`; Installation in ein Temp-Verzeichnis (`npm install <tarball>` → „added 1 package"; die gebündelten `node_modules` reisen mit dem Tarball).
+  - Aus installierter Kopie: `--version` → `0.19.4`; `--help` → vollständige Hilfe aus `dist/index.js`; **MCP-Handshake** (initialize + notifications/initialized + tools/list): `serverInfo {"name":"qwen-dap-mcp","version":"0.19.4"}`, `protocolVersion 2025-06-18`, **18 Tools** (agent tier).
+  - `npm run check` (vollständiges Gate) → 52 Module ohne `@ts-nocheck`, strict-Budget 0, **433 Tests / 423 pass / 0 fail / 10 skip**, 43 Docs-Links OK, Paket 0.19.4 verifiziert. Exit 0.
+- **Commit:** siehe Git-Log (`fix(pack): whitelist the opentelemetry bundle and scope the stale-map gate to dist`)
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Der Tarball enthält `@opentelemetry/api` als zusätzlichen Bundled-Zweig (+1 Paket im Closure) — beabsichtigt, da das SDK es zur Laufzeit braucht. Dieselben Workflows fahren das `check:pack`-Gate, der Fix greift dort automatisch.
+
+---

@@ -20,7 +20,8 @@ const required=[
 // Runtime dependencies are bundled into the archive so the Qwen extension
 // (installed via npm tarball or local path, no node_modules of its own)
 // starts with `node dist/index.js` — only these trees may ship node_modules.
-const bundledPrefixes=['node_modules/@modelcontextprotocol/','node_modules/@vscode/','node_modules/zod/'];
+// @opentelemetry/api ships transitively with @modelcontextprotocol/server.
+const bundledPrefixes=['node_modules/@modelcontextprotocol/','node_modules/@opentelemetry/','node_modules/@vscode/','node_modules/zod/'];
 const isBundledDependencyPath=(path)=>bundledPrefixes.some(prefix=>path.startsWith(prefix));
 try{
     const stdout=execFileSync(process.execPath,[npmCli,'pack','--json','--ignore-scripts','--pack-destination',tmp],{
@@ -31,7 +32,8 @@ try{
     const files=new Set(result.files.map(f=>f.path));
     for(const path of required)assert.ok(files.has(path),'Missing packaged file: '+path);
     for(const path of files){
-        assert.ok(!path.endsWith('.js.map'),'Stale source map in packed archive: '+path);
+        // Staleness applies to our own generated dist; upstream bundled dependencies may ship valid maps.
+        assert.ok(isBundledDependencyPath(path)||!path.endsWith('.js.map'),'Stale source map in packed archive: '+path);
         assert.ok(!path.startsWith('test/')&&!path.startsWith('integration/'),'Test files must not be published: '+path);
         assert.ok(isBundledDependencyPath(path)||(!path.startsWith('node_modules/')&&!path.startsWith('.env')),'Sensitive or installed path in archive: '+path);
         assert.ok(!path.includes('Health-Report'),'Workstation data in archive');
