@@ -853,3 +853,25 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der E2E-Lauf ist bewusst Opt-in und nicht Teil von CI (Endpunkt ist maschinenspezifisch; ohne ihn BLOCKED-Exit 2 statt Simulation). Die deferred `tool_call`-Bridge ist Qwen-CLI-Verhalten; der Verifier akzeptiert beide Darstellungsformen.
 
 ---
+
+### P3.06 — Multi-Client-Kompatibilität
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** `test:clients` und `client-cli.yml` prüfen; echte CLI-Registrierung/Handshake vs. Mock-Identitäten klar unterscheiden; Qwen Code, Claude Code, Codex CLI, Gemini CLI; Cursor/VS-Code-Konfigurationen gegen Beispiele validieren (echte Ausführung nur falls verfügbar); Versionen und Unterstützungsgrad dokumentieren.
+- **Bestehende Verifikation (confirmed):**
+  - `npm run test:clients` → **6/6 pass**: drei Beispiel-Formatprüfungen (`claude-code.mcp.json` stdio, `codex.config.toml` command/args, Gemini/Cursor `mcpServers` + VS Code `servers`) und drei echte stdio-initialize/tools-list-Handshakes mit synthetischen Identitäten (claude-code, codex-cli, gemini-cli).
+  - `client-cli.yml` (ubuntu-24.04, Node 24): echte gepinnte CLIs `@anthropic-ai/claude-code@2.1.316` und `@openai/codex@0.166.0`; `claude mcp add/list` muss `Connected` ausgeben; `codex mcp add/get/list`; keine Zugangsdaten, keine Inferenz.
+  - Unterteilung jetzt explizit dokumentiert: Identitäts-Smoke (nur Protokoll-Ebene) vs. echte CLI-Registrierung (echte Executables).
+- **Echte lokale Läufe (win32, 2026-12-08, isolierte Config-Verzeichnisse, Nutzerkonfiguration unangetastet):**
+  - *Claude Code 2.1.247:* `claude mcp add` (isoliertes `CLAUDE_CONFIG_DIR`) → `claude mcp list` → **`✔ Connected`**.
+  - *Codex CLI 0.174.0:* `codex mcp add` (isoliertes `CODEX_HOME`, Verzeichnis muss vorher existieren) → `codex mcp list` → Status **`enabled`** (Codex verbindet on demand, nicht im `list`-Pfad).
+  - *Qwen Code 0.29.6:* `qwen mcp add … -s project -t stdio` in temporärem cwd → `.qwen/settings.json` korrekt geschrieben (command/args verifiziert); `qwen mcp approve` → „No approval-requiring MCP servers found“ (registriert, keine Freigabe nötig). CLI-Qurks bei 0.29.6: `qwen mcp list` zeigt nur user-scope-Server; `qwen mcp reconnect <name>` verwirft sein eigenes Positional-Argument (yargs mutually-exclusive-Fehler). Echte Qwen-E2E-Nachweise stammen aus P3.01 (Extension) und P3.05 (headless `--mcp-config` + lokales Modell).
+  - *Gemini CLI / Cursor / VS Code:* lokal nicht installiert → keine echte Ausführung; Beispielkonfigurationen durch `test:clients` validiert.
+- **Änderungen:** `docs/clients/other-clients.md` (neuer Abschnitt „Verified client versions and support levels“ mit Zwei-Ebenen-Unterscheidung + Versionstabelle), `README.md` (ein Satz + GitHub-Link zur Tabelle), `roadmap.md` (Checkbox).
+- **Commit:** `f6aa7bf` `docs(clients): record verified client versions and support levels`
+- **Testkommando/Ergebnis:** `npm run test:clients` → **6/6 pass**; `npm run check:docs` → **43 Links OK**; echte CLI-Registrierungen wie oben (Exit 0 jeweils); temporäre Config-Verzeichnisse anschließend entfernt.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Kein Gemini-/Cursor-/VS-Code-Echtlauf-Beleg auf dieser Maschine (CI pinnt ebenfalls nur claude/codex) — supporting Level entsprechend dokumentiert. Qwen-0.29.6-CLI-Qurks sind Client-Verhalten, kein Server-Fix nötig; die Registrierung selbst ist über die Settings-Datei eindeutig belegt.
+
+---
