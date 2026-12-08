@@ -1,10 +1,12 @@
 // Run explicitly with RUN_RR_TESTS=1 on a Linux host with a real rr install.
 // Records the compiled fixture under rr, starts the managed loopback replay
 // endpoint, and attaches GDB DAP to verify breakpoint, stack, locals and the
-// recorded crash stop. Hosts without rr skip with the documented reason.
+// recorded crash stop. Hosts without rr skip with the documented reason; when
+// the installed rr does not recognize the host CPU microarchitecture, a probe
+// record skips the record/replay tests with the concrete rr output.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as netServer } from 'node:net';
@@ -25,6 +27,8 @@ let rrAvailable = true;
 let rrSkipReason = 'rr record/replay is supported only on Linux hosts with an installed rr executable.';
 let pmuAvailable = true;
 let pmuSkipReason = 'The hardware PMU probe only runs on the Linux test host.';
+let cpuRecognized = true;
+let cpuSkipReason = '';
 
 // x86 registers its hardware PMU as the 'cpu' event source; ARM and other
 // hosts expose names like armv8_pmuv3_0. Any such device means PERF_TYPE_RAW
@@ -61,6 +65,38 @@ if (active) {
     const pmu = detectHardwarePmu();
     pmuAvailable = pmu.available;
     pmuSkipReason = pmu.detail;
+    // rr resolves the CPU microarchitecture from a static CPUID table at
+    // record initialization and hard-FATALs on models it does not know yet
+    // (for example Granite Rapids cpu_type 0xa06d0 on rr 5.7.0). Probe one
+    // real record so an unrecognized host CPU skips with the concrete rr
+    // output instead of failing opaquely inside every test.
+    if (rrAvailable && pmuAvailable) {
+        const probeRoot = mkdtempSync(join(tmpdir(), 'qwen-rr-cpu-probe-'));
+        try {
+            const probe = recordWithRr({
+                program,
+                args: [],
+                traceDir: join(probeRoot, 'trace'),
+                timeoutMs: 60_000,
+                rrArgs: ['-F'],
+                ...(rrPath ? { rrPath } : {}),
+            });
+            if (!probe.success) {
+                const output = `${probe.stderr}\n${probe.stdout}`;
+                if (/CPU (?:type|family)[^\n]*unknown/i.test(output)) {
+                    cpuRecognized = false;
+                    const tail = output.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' | ');
+                    cpuSkipReason = `rr ${probe.rr.version} does not recognize this host CPU microarchitecture: ${tail}`;
+                }
+            }
+        }
+        catch {
+            // Any other probe problem is surfaced by the tests themselves.
+        }
+        finally {
+            rmSync(probeRoot, { recursive: true, force: true });
+        }
+    }
 }
 
 function rrTestSkip() {
@@ -70,6 +106,8 @@ function rrTestSkip() {
         return rrSkipReason;
     if (!pmuAvailable)
         return `Hardware PMU unavailable: ${pmuSkipReason}`;
+    if (!cpuRecognized)
+        return cpuSkipReason;
     return false;
 }
 
