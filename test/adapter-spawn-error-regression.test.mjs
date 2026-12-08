@@ -1,0 +1,75 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chmodSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {DapConnection} from '../src/dap/connection.js';
+import {DapError} from '../src/dap/errors.js';
+
+// P3.04 — actionable spawn diagnostics: a missing adapter, a non-executable
+// file (wrong architecture / bad exe format) and a missing execute bit must
+// all surface as DapError with a concrete hint, never as a raw errno.
+const fakeAdapter = fileURLToPath(new URL('../fixtures/fake-dap-adapter.mjs', import.meta.url));
+const makeConnection = () => new DapConnection({requestPolicy: () => ({allow: true})});
+
+test('a missing adapter command fails with an actionable DapError (ENOENT)', {timeout: 15000}, async () => {
+  const connection = makeConnection();
+  try {
+    await assert.rejects(
+      () => connection.start({command: 'qwen-dap-mcp-definitely-missing-adapter'}),
+      (error) => {
+        assert.ok(error instanceof DapError, `spawn failure must be DapError, got ${String(error)}`);
+        assert.match(error.message, /Failed to start DAP adapter/);
+        assert.match(error.message, /not found|ENOENT/i);
+        return true;
+      });
+  } finally {
+    await connection.stop();
+  }
+  // The failed start must not block a subsequent healthy start.
+  await connection.start({command: process.execPath, args: [fakeAdapter]});
+  const response = await connection.sendRequest('threads', {}, 3000);
+  assert.equal(response.success, true);
+  await connection.stop();
+});
+
+test('a non-executable file fails with an executable-format hint (EFTYPE/ENOEXEC)', {timeout: 15000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-error-'));
+  const notExe = join(root, 'not-an-executable.txt');
+  writeFileSync(notExe, 'plain text, never a DAP adapter');
+  const connection = makeConnection();
+  try {
+    await assert.rejects(
+      () => connection.start({command: notExe}),
+      (error) => {
+        assert.ok(error instanceof DapError, `bad-format spawn must be DapError, got ${String(error)}`);
+        assert.match(error.message, /Failed to start DAP adapter/);
+        assert.match(error.message, /not a valid executable|wrong architecture/i);
+        return true;
+      });
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+    await connection.stop();
+  }
+});
+
+test('a file without the execute bit fails with a permissions hint (POSIX EACCES)', {timeout: 15000, skip: process.platform === 'win32'}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-error-'));
+  const noExec = join(root, 'adapter-no-exec-bit');
+  writeFileSync(noExec, '#!/usr/bin/env node\n');
+  chmodSync(noExec, 0o644);
+  const connection = makeConnection();
+  try {
+    await assert.rejects(
+      () => connection.start({command: noExec}),
+      (error) => {
+        assert.ok(error instanceof DapError, `EACCES spawn must be DapError, got ${String(error)}`);
+        assert.match(error.message, /not executable|permission/i);
+        return true;
+      });
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+    await connection.stop();
+  }
+});

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { resolveExistingDirectory } from '../local-path.js';
 import { logger } from '../logger.js';
-import { DapError, DapRequestError, DapTimeoutError } from './errors.js';
+import { DapError, DapRequestError, DapTimeoutError, spawnFailureHint } from './errors.js';
 import { currentDapOperationContext } from './operation-context.js';
 import { createDapRequestPolicy, resolveDapPolicyMode, } from './request-policy.js';
 const HEADER_SEPARATOR = Buffer.from('\r\n\r\n');
@@ -92,13 +92,23 @@ export class DapConnection extends EventEmitter {
         this.eventHistory.length = 0;
         this.reverseRequestHistory.length = 0;
         this.stderrLines.length = 0;
-        const child = spawn(options.command, options.args ?? [], {
-            cwd,
-            env: { ...process.env, ...(options.env ?? {}) },
-            stdio: ['pipe', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
+        let child;
+        try {
+            child = spawn(options.command, options.args ?? [], {
+                cwd,
+                env: { ...process.env, ...(options.env ?? {}) },
+                stdio: ['pipe', 'pipe', 'pipe'],
+                shell: false,
+                windowsHide: true,
+            });
+        }
+        catch (error) {
+            // Windows raises EFTYPE (bad exe format / wrong architecture)
+            // synchronously from spawn(); normalize it into a DapError like
+            // the asynchronous 'error' events below.
+            const hint = spawnFailureHint(error);
+            throw new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error });
+        }
         this.child = child;
         const isCurrentChild = () => this.child === child;
         child.stdout.on('data', (chunk) => {
@@ -174,7 +184,8 @@ export class DapConnection extends EventEmitter {
                 cleanup();
                 if (this.child === child)
                     this.child = undefined;
-                reject(new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}`, { cause: error }));
+                const hint = spawnFailureHint(error);
+                reject(new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error }));
             };
             const cleanup = () => {
                 child.off('spawn', onSpawn);

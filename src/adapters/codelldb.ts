@@ -88,6 +88,9 @@ function findExtensionAdapter(root: string, searched: string[]) {
             };
         }
     }
+    // The root exists and was inspected but yielded no compatible adapter;
+    // list it so the not-found error reports every directory actually checked.
+    searched.push(root);
     return undefined;
 }
 function findOnPath(command: string): string | undefined {

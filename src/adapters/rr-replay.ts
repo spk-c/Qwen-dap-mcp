@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DapError } from '../dap/errors.js';
+import { DapError, spawnFailureHint } from '../dap/errors.js';
 import { buildRrReplayPlan } from './rr.js';
 const MAX_STDERR_LINES = 100;
 const SIGTERM_GRACE_MS = 1_500;
@@ -66,13 +66,20 @@ export class ManagedRrReplay {
         this.port = options.port;
         this.rr = plan.rr;
         this.startedAt = new Date().toISOString();
-        const child = spawn(plan.command, plan.args, {
-            cwd: plan.traceDir,
-            env: process.env,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
+        let child: ChildProcessWithoutNullStreams;
+        try {
+            child = spawn(plan.command, plan.args, {
+                cwd: plan.traceDir,
+                env: process.env,
+                stdio: ['pipe', 'pipe', 'pipe'],
+                shell: false,
+                windowsHide: true,
+            });
+        }
+        catch (error) {
+            const hint = spawnFailureHint(error);
+            throw new DapError(`Failed to start rr replay: ${(error as Error).message}${hint ? `. ${hint}` : ''}`, { cause: error });
+        }
         this.child = child;
         const capture = (chunk: string | Buffer) => {
             const lines = String(chunk).split(/\r?\n/).filter(Boolean);
@@ -90,7 +97,8 @@ export class ManagedRrReplay {
             };
             const onError = (error: Error) => {
                 cleanup();
-                reject(new DapError(`Failed to start rr replay: ${error.message}`, { cause: error }));
+                const hint = spawnFailureHint(error);
+                reject(new DapError(`Failed to start rr replay: ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error }));
             };
             const cleanup = () => {
                 child.off('spawn', onSpawn);

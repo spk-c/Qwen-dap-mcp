@@ -798,3 +798,35 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** `sessionId` im Status ist additiv (optionales Feld) — strikte Snapshot-Konsumenten bleiben unaffected (catchall-Schemas). Omit-Verhalten unverändert: ohne `sessionId` wird die Default-Session benutzt (Abwärtskompatibilität). `debug_compare_runs`/`debug_sessions` behalten ihren Original-Argument-Vertrag; nur das Operation-Kontext-Wiring (Cancel-Propagation) kam dazu.
 
 ---
+
+### P3.04 — Fehlerdiagnosen und Auto-Discovery
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Adapter-/Symbol-Doctor, PATH und explizite Adapterpfade; actionable Errors für fehlende Adapter, unsupported capabilities, keine Symbole, falsche Architektur, Timeout und Policy denied. Nur autorisierte Tool-Suche; keine automatische Installation oder Netzverbindung. DoD: Fixture-Tests plus lokaler Smoke-Test.
+- **Abdeckungs-Audit (bestehende Kategorien verifiziert):**
+  - *fehlende Adapter:* `DapError` mit vollständiger `Searched:`-Liste (CodeLLDB/lldb-dap/GDB) — abgedeckt durch `adapter-config-regression.test.mjs` (F-33, fail-closed GDB).
+  - *unsupported capabilities:* „does not advertise X required for Y" statt falschem Erfolg — `adapter-capabilities-regression.test.mjs`.
+  - *keine Symbole:* `symbolMismatchSummary` status `missing-or-incomplete`/`mismatch` — `symbol-doctor-regression.test.mjs`.
+  - *Timeout:* `DapTimeoutError` „Timed out waiting for <op> after <ms> ms" — `adapter-failure-stress.test.mjs`.
+  - *Policy denied:* „blocked by policy: <reason>" + fail-closed bei Policy-Fehler — `policy-matrix`/`policy-integration`/`safety-regression`.
+  - *falsche Architektur (Versionen):* GDB < 14 und CodeLLDB < 1.11.0 werden abgelehnt — abgedeckt.
+  - *falsche Architektur (Binärformat):* **Lücke** — Spawn-Fehler liefen als rohe `ErrnoException` durch (siehe Befund 1).
+  - Auto-Discovery nutzt ausschließlich lokale Suche (`where.exe`/`which`, Verzeichnis-Roots, Env-Pfade, `xcrun`); keine Installation, kein Netzwerk — verifiziert an allen drei Discovery-Funktionen.
+- **Befunde und Fixes:**
+  1. **BUG: Spawn-Fehler sickerten als rohe `ErrnoException` durch statt als actionabler `DapError`.** Windows: `spawn()` wirft bei Nicht-PE-Datei/falscher Architektur **synchron** `EFTYPE` (empirisch: `Error: spawn EFTYPE` aus `ChildProcess.spawn`), POSIX meldet `ENOEXEC`/`EACCES` asynchron; beide Pfade lieferten nur die rohe errno-Meldung ohne Hinweis. Fix: neues `spawnFailureHint()` in `src/dap/errors.ts` (ENOENT → adapterPath/InstallationHinweis; EACCES/EPERM → Berechtigungshinweis; ENOEXEC/EFTYPE → Architekturhinweis „x64 vs ARM64"); `src/dap/connection.ts` fängt den synchronen Spawn-Throw ab und hängt den Hinweis an beide Fehlerpfade (`start()`-Reject und `onError`); `src/adapters/rr-replay.ts` identisch behandelt.
+  2. **BUG: CodeLLDBs „Searched:"-Liste ließ vorhandene, aber leere/inkompatible Extension-Roots weg.** Empirisch auf dieser Maschine: `C:\Users\SPK\.vscode\extensions` existierte, wurde geprüft, tauchte aber nicht in der Fehlermeldung auf — die Diagnose listete weniger Verzeichnisse als tatsächlich untersucht wurden. Fix: `findExtensionAdapter` pushed den Root, wenn er geprüft wurde aber keinen kompatiblen Adapter lieferte. Smoke-Test bestätigt: Liste enthält jetzt alle fünf Extension-Roots plus PATH-Kandidaten.
+- **Neue Testsuite `test/adapter-spawn-error-regression.test.mjs` (3 Tests):**
+  1. Fehlender Adapter-Command → `DapError` `/Failed to start DAP adapter/` + ENOENT-Hinweis; danach startet ein gesunder Adapter auf derselben Connection (kein Leak/Block).
+  2. Nicht-Programmbares (Textdatei als Command) → `DapError` + `/not a valid executable|wrong architecture/` (Windows EFTYPE, POSIX ENOEXEC).
+  3. Datei ohne Execute-Bit → `DapError` + `/not executable|permission/` (nur POSIX; auf win32 skipped, durch CI-Ubuntu abgedeckt).
+  plus neuer Test in `adapter-config-regression.test.mjs`: vorhandener leerer Extension-Root muss in der `Searched:`-Liste erscheinen.
+- **Rote Phase:** 2 rote Zustände bestätigt (`EFTYPE` als rohes Error statt DapError; leere `Searched:`-Liste), nach Fix+Build grün.
+- **Lokaler Smoke-Test (DoD):** `debug_adapter_doctor` `mode=all` gegen die echte Maschine (Subprozess `src/index.js`, Toolset full, HOL Guard aus): `isError=false`; **lldb-dap via PATH gefunden** (`C:\Program Files\LLVM\bin\lldb-dap.exe`); CodeLLDB/GDB als fehlend mit actionable Fehlermeldungen inkl. vollständiger `Searched:`-Liste (nach Fix inkl. `.vscode\extensions`); rr korrekt als Linux-only gemeldet; Security-Profil-Snapshot (local-debug + Overrides) korrekt.
+- **Betroffene Dateien:** `src/dap/errors.ts`, `src/dap/connection.ts`, `src/adapters/rr-replay.ts`, `src/adapters/codelldb.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `test/adapter-spawn-error-regression.test.mjs`, `test/adapter-config-regression.test.mjs`, `roadmap.md`
+- **Commit:** (wird nach dem Commit nachgetragen)
+- **Testkommando/Ergebnis:** `node --test test/adapter-spawn-error-regression.test.mjs test/adapter-config-regression.test.mjs` → rot (2 Fehler) → nach Fix+Build **alle grün**; `npm run check` → **390 Tests, 380 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** EACCES-Pfad nur unter POSIX getestet (CI-Ubuntu-Job deckt ihn ab); Windows-EFTYPE-Pfad lokal verifiziert. `spawnFailureHint` ist rein additiv (neue Export-Funktion, keine API-Änderung). CodeLLDB-`searched`-Liste ist additiv länger geworden — keine Schema-Abhängigkeit.
+
+---

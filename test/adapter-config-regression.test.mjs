@@ -235,6 +235,21 @@ test('CodeLLDB extension discovery chooses newest compatible version and refuses
   });
 });
 
+test('CodeLLDB discovery reports an existing but empty extension root in searched paths',()=>{
+  // P3.04: the not-found error must list every inspected root, not only the
+  // missing ones — an existing root without a compatible adapter is still
+  // evidence the user needs to see.
+  fixture(({root})=>{
+    const emptyRoot=join(root,'empty-extensions');
+    mkdirSync(emptyRoot);
+    let error;
+    try{ discoverCodeLldb({env:{},extensionRoots:[emptyRoot],allowPathFallback:false}); }
+    catch(captured){ error=captured; }
+    assert.ok(error instanceof DapError,`not-found must be DapError, got ${String(error)}`);
+    assert.ok(error.message.includes(resolve(emptyRoot)),`searched must list the inspected root: ${error.message}`);
+  });
+});
+
 test('CodeLLDB discovery respects explicit path and environment override',()=>{
   fixture(({program})=>{
     assert.equal(discoverCodeLldb({explicitPath:program}).source,'explicit');
