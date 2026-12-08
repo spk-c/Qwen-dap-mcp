@@ -295,6 +295,7 @@ Start with the [documentation index](https://github.com/spk-c/Qwen-dap-mcp/blob/
 | CodeLLDB on Windows | [docs/CODELLDB_WINDOWS.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/CODELLDB_WINDOWS.md) |
 | LLVM `lldb-dap` | [docs/lldb-dap.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/lldb-dap.md) |
 | GNU GDB DAP | [docs/gdb-dap.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/gdb-dap.md) |
+| Adapter capabilities & fallbacks | [docs/adapter-capabilities.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/adapter-capabilities.md) |
 | Remote debugging | [docs/remote-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/remote-debugging.md) |
 | Hang/deadlock analysis | [docs/hang-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/hang-debugging.md) |
 | Differential debugging | [docs/differential-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/differential-debugging.md) |
