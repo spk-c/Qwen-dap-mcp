@@ -134,7 +134,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 | F-21 | P3 | `src/logger.ts` | P1.05 |
 | F-22 | P3 | `src/logger.ts` | P1.05 |
 | F-23 | P3 | `src/server.ts` | P1.11 |
-| F-24 | P3 | `src/toolset.ts` | P2.03 |
+| F-24 | P3 | `src/tools/runtime-v2.ts:35` (Audit-Zeitpfad: `src/toolset.ts`) | P2.03 |
 | F-25 | P3 | `src/evidence-bundle.ts` | P2.02 |
 | F-26 | P3 | `src/evidence-bundle.ts` (O_NOFOLLOW `?? 0`; heute bestätigt noch vorhanden) | P1.06 |
 | F-27 | P3 | `.gitignore` | P2.02 |
@@ -598,7 +598,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 | F-21 | P3 | `854d19e` | `src/logger.ts` | logger-security |
 | F-22 | P3 | `854d19e` | `src/logger.ts` | logger-security |
 | F-23 | P3 | `358f8e9` | `src/server.ts` | resource-timeout-contract-regression |
-| F-24 | P3 | `30fc482` | `src/toolset.ts` | tool-annotation-matrix (Verankerung; vor dem Audit bereits gefixt) |
+| F-24 | P3 | `30fc482` | `src/tools/runtime-v2.ts:35` (Audit-Zeitpfad: `src/toolset.ts`) | tool-annotation-matrix (Verankerung; vor dem Audit bereits gefixt) |
 | F-25 | P3 | `62780f5` | `src/evidence-bundle.ts` | evidence-import |
 | F-26 | P3 | `13b10ea` | `src/evidence-bundle.ts` | evidence-import |
 | F-27 | P3 | `62780f5` | `.gitignore` | evidence-import |
@@ -1248,5 +1248,29 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Exit-Code:** 0
 - **Plattform:** win32, Node v26.12.1
 - **Offene Risiken:** Keine neuen. Die Messwerte beschreiben den lokalen Windows-Lauf; der Linux-CI-Coverage-Claim bleibt dem ersten Push vorbehalten.
+
+---
+
+### Final-Review-Follow-up: n-4-Fix, m-2-Checkbox, n-3-Matrixpfad (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag:** Die Befunde des unabhängigen Final-Reviews (P4.05, Agent `code-reviewer-call_cdbbc12a0fb9ca28`, Snapshot bei HEAD `1303177`) abarbeiten: M-1 (Fix-Batch uncommitted), m-2 (P2.06-Checkbox), n-3 (F-24-Pfad in der Matrix), n-4 (`statSync`/`cwd`-Mismatch).
+- **Befund:**
+  - **M-1:** erledigt — der Agent reviewte gegen `1303177`; der N-1…N-5-Fix-Batch wurde danach als `e294ddd` (Code) + `548a87c` (Journal) + `cac0ce0` (Doku-Sync) committet. Der Review-Snapshot war älter als die aktuellen Commits.
+  - **m-2:** bestätigt — `roadmap.md` P2.06 stand auf `[ ]`, obwohl der Journal-Eintrag „abgeschlossen" meldet (48/48 + Re-Audit).
+  - **n-3:** bestätigt — beide F-24-Matrixzeilen nannten `src/toolset.ts` (Audit-Zeitpfad); der tatsächliche Fix-Anker ist `LOCAL_ARTIFACT_WRITE_ANNOTATIONS` file-lokal in `src/tools/runtime-v2.ts:35`, so korrekt im P2.03-Befund dokumentiert.
+  - **n-4:** per rotem Test bestätigt — `isJavaScriptAdapterFile` prüfte `statSync(command)` gegen `process.cwd()`, während der Spawn `options.cwd` nutzte: Relativpfad-Adapter + abweichendes `cwd` → Normalisierung entfällt → Windows `EFTYPE` (POSIX: `EACCES` ohne Execute-Bit).
+- **Änderungen:**
+  - `src/dap/connection.ts` — `isJavaScriptAdapterFile(command, cwd?)` löst den Kommando-Pfad über `resolve(cwd, command)` vor `statSync` auf; `start()` reicht das bereits aufgelöste `cwd` weiter (`resolve` aus `node:path` importiert).
+  - `test/adapter-spawn-error-regression.test.mjs` — neuer Test „a relative JavaScript adapter resolves against the spawn cwd" (Temp-Fixture + Custom-Cwd; rot vor dem Fix mit `EFTYPE`, grün danach).
+  - `ROADMAP-PROGRESS.md` — F-24-Pfad in beiden Matrixzeilen korrigiert (n-3).
+  - `roadmap.md` — P2.06-Checkbox gesetzt (m-2).
+  - `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md` — Testzahl auf 446 (435 pass, 11 skip) und Coverage auf 86.76/88.36/83.59 aktualisiert;cwd-Follow-up erwähnt.
+- **Betroffene Dateien:** `src/dap/connection.ts`, `src/dap/connection.js`, `dist/dap/connection.js`, `test/adapter-spawn-error-regression.test.mjs`, `ROADMAP-PROGRESS.md`, `roadmap.md`, `CHANGELOG.md`, `RELEASE-0.20.0.md`, `docs/README.md`
+- **Commit:** `399e9a6` `fix(dap): resolve relative adapter paths against the spawn cwd`; Doku-Follow-up siehe Git-Log.
+- **Testkommando/Ergebnis:** Rot: `node --test test/adapter-spawn-error-regression.test.mjs` → 1 fail (`EFTYPE`) vor dem Fix. Grün nach Fix + Build: 4 pass / 0 fail / 1 skip (POSIX-only). Finales Gate `npm run check` → **446 Tests, 435 pass, 0 fail, 11 skip**, Exit 0 (52 Module, 0 Strict-Diagnosen, 43 Docs-Links, Paket 0.20.0/52). `npm run test:coverage` → Exit 0, all files **86.76/83.59/88.36**.
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Keine neuen. Der übrige Review-„Verdacht" (Ubuntu-CI für die Linux-only-Tests) klärt der erste CI-Grün-Lauf nach dem Push — in P4.01/P4.04 bereits vermerkt.
 
 ---
