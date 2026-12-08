@@ -691,10 +691,31 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   4. UAF-Poison (`0xfeeefeee`) und Uninitialisiert-Poison (`0xcdcdcdcd`) → `invalid-lifetime`, `high` (bestätigt).
   5. SIGSTKFLT → `stack-exhaustion` (high); 6. SIGFPE → `zero-divisor` (high); 7. Assertion-Fehler → `explicit-termination` (high); 8. SIGILL → `bad-control-flow` (medium); 9. glibc-Double-Free → `heap-corruption` (high); 10. **ASan `heap-use-after-free` → `heap-corruption` (high) — der rot-reproduzierte Bug**; 11. Unhandled C++-Exception ohne Crash-Keyword → `reported-exception` (high); 12. First-Chance (`breakMode: always`) → genau eine Hypothese, `crashLikely: false`; 13. Exception-Stop ohne Evidenz → nicht als Fatal behauptet, „break mode: unknown" explizit; 14. Confidence-Ranking: Poison `high` > Null-Locals `medium` > Null-Register `low` (bestätigte Ursache von Vermutung getrennt); 15. Keine erfundenen Daten: `faultLocation` spiegelt den Fixture-Frame exakt, Evidenz nur Fixture-Werte, keine Instruktion ohne Disassembly; 16. Busy Loop (Runnable-Projektthread, kein Wait) → `no-deadlock-signal` + Livelock-Hinweis in `nextActions`; 17. Alle Threads in I/O-Waits → `io-wait` (high); 18. Zwei starke Lock-Waits ohne Pointer-Sharing → `deadlock-candidate`, `cycleProven: false` (zyklus nie als bewiesen behauptet); 19. Nullpointer-Heartbeobachtung landet in `nullLike`, nicht in den Adress-Gruppen.
 - **Betroffene Dateien:** `src/diagnostics/analyze-snapshot.ts` (Klassifikationsreihenfolge + Kommentare), generierte Spiegel `src/diagnostics/analyze-snapshot.js` + `dist/diagnostics/analyze-snapshot.js`, neu `fixtures/diagnostic-ground-truth.mjs`, neu `test/diagnose-ground-truth.test.mjs`
-- **Commit:** (siehe Git-Log — `fix(diagnostics): order crash-family classification by specificity before generic signals`)
+- **Commit:** `f6bf6e6` `fix(diagnostics): order crash-family classification by specificity before generic signals` (Fix + 19 Tests + Fixtures); Doku-Commit `df538c7`
 - **Testkommando/Ergebnis:** `node --test test/diagnose-ground-truth.test.mjs` → rot 17/19 (Bug 1 + falsche crash-stop-Annahme), nach Fix **19/19 pass**; `npm test` → **370 Tests, 361 pass, 0 fail, 9 skip**; `npm run check` → Exit 0, Build 52 Module, strict-Budget 0 Diagnostics, check:docs 42 Links OK, check:package v0.19.4
 - **Exit-Code:** 0
 - **Plattform:** win32
 - **Offene Risiken:** keine; der `crash-stop`-Zweig bleibt als defensive Zukunftssicherheit stehen (aktuell unerreichbar, per Test 13 dokumentiert). Hypothesen-Trennung „bestätigt vs. Vermutung" ist jetzt über Confidence-Ranking (Test 14) und die `limitations`-Felder verankert.
+
+---
+
+### P2.10 — Stress und Failure Injection
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund:** Die vier genannten Suiten deckten bereits ab: 96 gleichzeitige Requests über 4 echte Subprozesse, einzelne Crash-/Timeout-/Degraded-/Malformed-Zyklen mit Neustart, 125 deterministische Framing-Iterationen (LCG-Seed `0x1234ABCD`), 8 parallele logische Sessions und 22 Concurrency-Verträge. **Fehlten:** deterministische Seeds über die gesamte Lebensdauer, 100+ kontrollierte Lebenszyklen, explizite Erfassung von Peak-RSS/Handles/PIDs/Zeit und Ressourcen-Retentions-Assertions.
+- **Erweiterungen (6 neue Tests, alle vier Suiten):**
+  1. `adapter-failure-stress`: **100 Seed-Lebenszyklen** (Seed `0xC0FFEE`, LCG 1664525/1013904223) über alle fünf Fault-Injection-Modi; pro Zyklus eigener Adapter-PID über `connection.pid` erfasst, Moduszählung deterministisch verankert (`{healthy:18, crash:28, timeout:15, degraded:18, malformed:21}`), RSS-Mittel erster vs. letzter 20Samples < 16 MB (keine Retention), finaler RSS < Baseline+64 MB, offene Handles ≤ Baseline+4, elapsed < 140 s (kein Hang). Nur eigene Subprozesse werden beendet (`connection.stop()`), keine Systemprozesse.
+  2. `session-stress`: **120 sequentielle In-Process-Lebenszyklen** (Seed `0x5EED` für Payload-Varianten): create→record→close, `session.hits===1` pro Lebenszyklus, RSS-Wachstum < 8 MB, Handles ≤ Baseline+2, Registry bleibt auf `['default']`.
+  3. `session-stress`: **240 Seed-Churn-Operationen** (Seed `0xBEEF`) über einem Pool ≤ 6 Sessions (create/close/request gemischt) — kein Deadlock, konsistenter Endzustand, Pool immer ≤ 6.
+  4. `dap-fuzz`: **100 Seed-einzelbyte-Header-Korruptionen** — fail-closed ohne Throw aus dem stdout-Handler, Puffer nie größer als die zugeführten Daten, ≤ 2 Fehler pro Feed, mindestens eine Korruption ausgelöst (Reproducibility über Seed).
+  5. `dap-fuzz`: **Truncated-Frame-Vertrag** — halber Frame emittiert nichts und bleibt im Puffer; die Hälfte vervollständigt die Nachricht exakt einmal ohne Residuen.
+  6. `session-concurrency-regression`: **120 Seed-guarded-Lebenszyklen** (Seed `0xC0DE`) über echte `GuardedDapSession`-Instanzen — `lifecycleOperation`-Marker nach jedem Zyklus `undefined` (kein Lock-Leak), keine Handle-Retention, Registry ohne Residuen.
+- **Rote Phase:** 1 Fehlschlag — die vorab berechnete Moduszählung Stammt aus dem LCG-Zustand nach 10 Zeichen-Takes statt nach frischem Seed; aus frischem Zustand neu berechnet und im Test verankert. Alle anderen 5 Tests grün beim ersten Lauf.
+- **Betroffene Dateien:** `test/adapter-failure-stress.test.mjs` (+1 Test), `test/session-stress.test.mjs` (+2 Tests, geteilte `factory()`/`seededRandom()`-Helfer), `test/dap-fuzz.test.mjs` (+2 Tests), `test/session-concurrency-regression.test.mjs` (+1 Test) — keine Source-Änderungen
+- **Commit:** `87f26f4` `test(stress): add seeded 100+ lifecycles with bounded resource tracking`
+- **Testkommando/Ergebnis:** `node --test` der vier Suiten → 36/36 pass; `npm test` → **376 Tests, 367 pass, 0 fail, 9 skip**; `npm run check` → Exit 0, Build 52 Module, strict-Budget 0 Diagnostics, check:docs 42 Links OK, check:package v0.19.4
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; die 100-Subprozess-Lebenszyklen dauern ~30–60 s auf Windows (im 150-s-Timeout gebunden) — CI-Laufzeit akzeptabel. RSS-Schwellen (8/16/64 MB) sind bewusst generous, um GC-/Plattformrauschen zu tolerieren; die Handle-Zählung ist die stärkere Retentions-Aussage.
 
 ---
