@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { statSync } from 'node:fs';
+import { extname } from 'node:path';
 import type { DebugProtocol } from '@vscode/debugprotocol';
 import { resolveExistingDirectory } from '../local-path.js';
 import { logger } from '../logger.js';
@@ -51,6 +53,17 @@ function waitForChildExit(child: ChildProcess, timeoutMs: number): Promise<boole
         const timer = setTimeout(() => finish(childHasExited(child)), timeoutMs);
         child.once('exit', onExit);
     });
+}
+const JAVASCRIPT_ADAPTER_EXTENSIONS = new Set(['.mjs', '.cjs', '.js']);
+function isJavaScriptAdapterFile(command: string): boolean {
+    if (!JAVASCRIPT_ADAPTER_EXTENSIONS.has(extname(command).toLowerCase()))
+        return false;
+    try {
+        return statSync(command).isFile();
+    }
+    catch {
+        return false;
+    }
 }
 export class DapConnection extends EventEmitter {
     child?: ChildProcessWithoutNullStreams;
@@ -111,9 +124,18 @@ export class DapConnection extends EventEmitter {
         this.eventHistory.length = 0;
         this.reverseRequestHistory.length = 0;
         this.stderrLines.length = 0;
+        // Windows raises EFTYPE when spawning a .mjs/.js file directly and
+        // POSIX does not guarantee the executable bit, so run JavaScript
+        // adapters through the current Node runtime instead.
+        let command = options.command;
+        let args = options.args ?? [];
+        if (isJavaScriptAdapterFile(command)) {
+            command = process.execPath;
+            args = [options.command, ...args];
+        }
         let child: ChildProcessWithoutNullStreams;
         try {
-            child = spawn(options.command, options.args ?? [], {
+            child = spawn(command, args, {
                 cwd,
                 env: { ...process.env, ...(options.env ?? {}) },
                 stdio: ['pipe', 'pipe', 'pipe'],

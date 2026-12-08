@@ -54,6 +54,21 @@ test('a non-executable file fails with an executable-format hint (EFTYPE/ENOEXEC
   }
 });
 
+// P3.15 — a .mjs adapter path is spawned through process.execPath instead of
+// directly: Windows raises EFTYPE for .mjs/.js files and POSIX does not
+// guarantee the executable bit. The fixture proves the full DAP handshake.
+test('a JavaScript adapter file runs through the current Node runtime', {timeout: 15000}, async () => {
+  const connection = makeConnection();
+  try {
+    await connection.start({command: fakeAdapter});
+    const response = await connection.sendRequest('threads', {}, 3000);
+    assert.equal(response.success, true);
+    assert.ok(Array.isArray(response.body.threads) && response.body.threads.length >= 1);
+  } finally {
+    await connection.stop();
+  }
+});
+
 test('a file without the execute bit fails with a permissions hint (POSIX EACCES)', {timeout: 15000, skip: process.platform === 'win32'}, async () => {
   const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-error-'));
   const noExec = join(root, 'adapter-no-exec-bit');

@@ -1075,3 +1075,25 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der Einzel-Outlier (max 5.664 ms bei threads()) ist nicht reproduzierbar (GC/Scheduling) und wird nicht als Hotspot gewertet. Profiling misst den Fake-Adapter-Pfad; bei echten Adaptern dominieren die Round-Trip-Zeiten ohnehin (P3.13-Beleg). Falls später größere Snapshots/Module-Mengen üblich werden, Liniendiagnostik erneut erheben (Dokumentations-Meta-Regel: Messwerte nach jedem Lauf neu erheben).
 
 ---
+
+### P3.15 — Coverage und Typqualität
+
+- **Status:** abgeschlossen (2026-12-08) — Schwellen 68/74/79 → **70/76/80** angehoben; gemessen **86.26 % Zeilen / 83.47 % Branches / 87.95 % Funktionen** (Baseline zu Arbeitsbeginn: 84.97/82.63/86.78). Das 80 %+-Zeilen-Entwicklungsziel ist damit bereits überschritten.
+- **Auftrag (roadmap.md):** Reale Runtime-Pfade statt trivialer Smoke-Tests; Ziel 70/76/80 nach stabilen Messungen. TypeScript strict ohne ts-nocheck/ungezielte any-Casts. DoD: Coverage-Delta pro Modul, begründete Restlücken, check:types und check:strict-budget grün.
+- **Befund:** `src/dap/session.ts` war fast nur über Smoke-Pfade abgedeckt (Breakpoints/Evaluate/Start-Fehler); die eigentlichen Runtime-Zweige — Mutationen mit Stop-Wait, GDB-Launch-Ordnung (deferred/non-defer), GDB-VARIABLE-Paging-Retry, runtimeSnapshot-Sammlung mit Dedupe/Registers/Disassembly/Modulen/exceptionInfo/collectionErrors, Thread-Stop-Grenzfälle, Disconnect-Toleranz — waren ungetestet. Der `debug_adopt_child`-Handler-Body (Discovery → Child-Start → Launch/Attach → strukturiertes Ergebnis → Fehler-Cleanup) war komplett unbedeckt (30.41 % Modul-Coverage). zusätzlich: `.mjs`-Adapter waren auf Windows nicht direkt spawnbar (EFTYPE; `.cmd` ebenfalls EINVAL bei shell:false) — alle Tests umgingen das über `process.execPath`.
+- **Änderungen:**
+  - neu `fixtures/fake-dap-adapter-rich.mjs` — determinister DAP-Adapter mit 17 Verhaltens-Flags (Initialize-/Launch-Fehler, GDB-Defer/-Conf-Fail, Pause-Fehler/-Still, Fremd-Thread-Stop, GDB-Paging-Retry, Variables-/Modules-/Disassemble-Throw, Launch-Stop-Grund, zwei Threads, Continue-Ende, State-Fail, kein Entry-Stop, Disconnect-Exit).
+  - neu `test/session-runtime-paths.test.mjs` — 28 Tests für die echten DapSession-Runtime-Pfade (inkl. Timeout-Pfad mit `requestTimeoutMs: 1000` und try/finally-Disconnect gegen Prozess-Hangs).
+  - neu `test/child-debug-handler-regression.test.mjs` — 7 Tests für den kompletten Adopt-Handler (fail-closed ohne Flag, fehlender capture, Attach ohne pid, Launch-Adopt, Attach-Adopt, Initialize-Fehler mit Session-Cleanup, Discover-Fehler).
+  - `test/adapter-spawn-error-regression.test.mjs` — +1 Test: `.mjs`-Adapter läuft über die aktuelle Node-Runtime.
+  - `src/dap/connection.ts` (+ Spiegel) — `DapConnection.start` normalisiert bestehende `.mjs`/`.cjs`/`.js`-Dateien auf `process.execPath` + Skript-Argument; Windows EFTYPE und POSIX Execute-Bit-Fallen entfallen damit für JS-Adapter.
+  - `package.json` — Coverage-Schwellen 68/74/79 → 70/76/80.
+- **Coverage-Delta pro Modul (Zeilen/Branches/Funktionen, gemessen `npm run test:coverage`):** `session.js` 100.00/78.08/98.41 (Zeilen vollständig); `connection.js` 91.45/83.15/89.09; `child-debug.js` 80.93/66.22/83.33 (Restlücken: Schema-Describe-Lambdas und nicht-winjahe Discover-Zweige); `session-registry.js` 100.00/97.22/100.00.
+- **Betroffene Dateien:** neu `fixtures/fake-dap-adapter-rich.mjs`, neu `test/session-runtime-paths.test.mjs`, neu `test/child-debug-handler-regression.test.mjs`, `src/dap/connection.ts`, `src/dap/connection.js`, `dist/dap/connection.js`, `test/adapter-spawn-error-regression.test.mjs`, `package.json`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`fix(dap): spawn JavaScript adapters through the Node runtime and cover real session paths`)
+- **Testkommando/Ergebnis:** `node --test test/session-runtime-paths.test.mjs test/child-debug-handler-regression.test.mjs test/adapter-spawn-error-regression.test.mjs` → 39 Tests, 38 pass, 1 skip (POSIX-only), 0 fail; `npm run test:coverage` → Exit 0, all files 86.26/83.47/87.95; `npm run check` → **433 Tests, 423 pass, 0 fail, 10 skip**, Exit 0 (check:types 52/52 ohne @ts-nocheck, strict-budget 0 Diagnostics, check:docs 43 Links, check:package 0.19.4/52 Module).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** 10 Skip-Tests unverändert (Plattform-/CI-spezifisch, z. B. POSIX Execute-Bit, native Debugger-E2E). `session.js`-Branch-Coverage 78.08 % bleibt unter den Schwellen, weil defensive Fehlerzweige (z. B. Promise.race-Initialized-Pfad, interne Body-Validierungen) nur synthetisch erreichbar sind — Zeilen sind bei 100 %. `child-debug.js`-Branches 66.22 %: Restlücken sind beschreibende Schema-Lambdas ohne Laufzeit-Effekt; weitere Anhebung erst mit echten Adapter-Integrationstests (CI `native-debug.yml`) sinnvoll.
+
+---
