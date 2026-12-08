@@ -96,6 +96,11 @@
     "@vscode/debugprotocol": "^1.68.0",
     "zod": "^4.5.4"
   },
+  "bundledDependencies": [
+    "@modelcontextprotocol/server",
+    "@vscode/debugprotocol",
+    "zod"
+  ],
   "private": false,
   "devDependencies": {
     "typescript": "^7.0.2",

@@ -719,3 +719,33 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** keine; die 100-Subprozess-Lebenszyklen dauern ~30–60 s auf Windows (im 150-s-Timeout gebunden) — CI-Laufzeit akzeptabel. RSS-Schwellen (8/16/64 MB) sind bewusst generous, um GC-/Plattformrauschen zu tolerieren; die Handle-Zählung ist die stärkere Retentions-Aussage.
 
 ---
+
+## P3 — Qwen Code, MCP-Kompatibilität, native Validierung und Performance
+
+### P3.01 — Qwen-Extension E2E
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** qwen-extension.json, npm-Tarball und GitHub-Installationsform in isoliertem Qwen-Profil prüfen; `${extensionPath}`-Auflösung, CWD, Windows-Pfade mit Leerzeichen, Upgrade, Restart, Entfernung. DoD: Qwen erkennt MCP und nativen Skill; `debug_status` erfolgreich via echtem Client; keine globale Nutzerkonfiguration überschrieben.
+- **Isolierung:** `QWEN_HOME=C:\Users\SPK\AppData\Local\Temp\qwen-p301-home` (nicht `QWEN_DIR` — die CLI liest `QWEN_HOME` über `Storage.getGlobalQwenDir()`); `settings.json` aus dem Globalprofil kopiert, `trustedFolders.json` neu angelegt (siehe Befund 3).
+- **Befunde und Fixes:**
+  1. **Bundled Dependencies:** Die Qwen-CLI installiert für Erweiterungen **kein** `npm install` — `node dist/index.js` lief mit `ERR_MODULE_NOT_FOUND: @modelcontextprotocol/server`. Fix: `bundledDependencies` in `package.json` (`@modelcontextprotocol/server`, `@vscode/debugprotocol`, `zod`) → Tarball shippt `node_modules/` selbst (199,6 kB/112 Dateien → 3,2 MB/1111 Dateien). Die `npx`-Alternative wurde getestet und verworfen: Selbstreferenz, wenn der cwd das eigene Paket deklariert (`npx` findet die lokale `package.json`-`bin`-Angabe statt der Registry).
+  2. **Manifest bleibt `node`-Form:** `qwen-extension.json` startet `node ${extensionPath}${/}dist${/}index.js` mit `cwd: ${extensionPath}` — offlinefähig, kein Netzwerk beim Start, `${extensionPath}`-Auflösung und CWD korrekt (auch bei Pfaden mit Leerzeichen: Installationsquelle `…\Temp\qwen p301 ext\package` funktionierte).
+  3. **Folder-Trust blockt MCP im `-p`-Modus:** Erster Lauf meldete „MCP server(s) failed to start: qwen-dap-mcp", obwohl `qwen mcp list` `Connected` zeigte. Ursache (CLI-Quelltext `chunk-QWR7PFJQ.js`/`session-5HTMT3UM.js`): bei `security.folderTrust.enabled: true` ohne Eintrag in `trustedFolders.json` wird die MCP-Verbindung übersprungen („workspace folder is not trusted") → Status ≠ `connected` → Fehlerliste. Fix: `trustedFolders.json` im isolierten Profil mit dem Arbeitsordner. Danach startete der Server.
+  4. **check:pack-Anpassung:** `scripts/check-package-tarball.mjs` akzeptiert jetzt die drei Bundled-Dependency-Bäume (Whitelist statt `node_modules/`-Verbot), verlangt deren `package.json` im Archiv und überspringt die Source-Map-Staleness-Prüfung für Upstream-`.js`-Dateien (diese referenzieren `.map`-Dateien, die sie nicht shippen).
+- **E2E-Nachweise (isoliertes Profil, echte CLI):**
+  - `qwen extensions install <entpacktes Tarball-Verzeichnis>` → recognition: Skill `native-runtime-debug` + MCP-Server `qwen-dap-mcp` (die CLI erwartet ein **Verzeichnis**, nicht die `.tgz`-Datei).
+  - `qwen mcp list` → `✓ qwen-dap-mcp … (stdio) - Connected`.
+  - Direkter Handshake-Probe: `initialize` 141 ms, `tools/list` 168 ms, 18 Tools (Toolset `agent`).
+  - `-p`-Modus nach Trust-Fix: Modell ruft `debug_status` via echtem MCP-Client auf → strukturierte Antwort (Toolset `agent`, Profil `local-debug`, `adapterRunning: false`, keine Session) — DoD erfüllt, zweimal bestätigt (vor und nach Neuinstallation).
+  - **Entfernung:** `qwen extensions uninstall` → Liste leer. **Upgrade/Neuinstallation:** erneute Installation aus dem Pfad mit Leerzeichen → erfolgreich. **Restart:** frischer `-p`-Prozess lädt Skill + Server.
+  - **Installationsformen:** lokale Tarball-Form ✓ (Bundled-Deps); `github-release`-Form (`spk-c/Qwen-dap-mcp`, Tag v0.19.4) und npm-Registry-Form (`@slp-dev1/qwen-dap-mcp`) installieren erfolgreich, scheitern aber zur Laufzeit am **veröffentlichten** 0.19.4-Tarball ohne `node_modules` (`ERR_MODULE_NOT_FOUND`) — ab dem v0.20.0-Release (mit `bundledDependencies`) funktionieren beide Formen.
+  - **Keine globale Verschmutzung:** globale `settings.json` unverändert (mtime 2026-12-06), globales `extensions/`-Verzeichnis ohne `qwen-dap-mcp`, `trustedFolders.json` nur im isolierten Profil.
+- **CLI-Fallen (dokumentiert):** `QWEN_HOME` isoliert (nicht `QWEN_DIR`); `set VAR=wert &&` in cmd hängt ein Leerzeichen an den Wert; Debug-Log nur mit `--debug` (der Hinweistext „QWEN_CODE_DEBUG=1" ist irreführend — die CLI prüft `DEBUG`/`DEBUG_MODE`); interaktive Installation braucht `echo Y|`-Pipe.
+- **Betroffene Dateien:** `package.json` (`bundledDependencies`), `scripts/check-package-tarball.mjs` (Bundled-Regeln), `qwen-extension.json` (netto unverändert — `npx`-Variante zwischenzeitlich probiert und zurückgenommen)
+- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Testkommando/Ergebnis:** `npm run check` → **376 Tests, 367 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module; `npm run check:pack` → **1111 Archivdateien verifiziert**, Manifest und Executable OK. E2E: siehe Nachweise oben (isoliertes Profil, echte CLI 0.29.6, Node 26.12.1).
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Tarball-Wachstum auf 3,2 MB (Bundled-Deps) — für eine Extension akzeptabel, da die CLI kein `npm install` nachholt. Die beiden veröffentlichten Installationsformen (npm-Registry, GitHub-Release) brauchen das v0.20.0-Release-Artefakt mit Bundled-Deps; bis dahin ist die lokale Tarball-Form die funktionierende Route.
+
+---
