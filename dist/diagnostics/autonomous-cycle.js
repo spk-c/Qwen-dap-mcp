@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { normalizeDiagnosticPath } from './path-normalization.js';
 const TERMINAL_STATUSES = new Set(['fixed', 'budget-exhausted', 'blocked']);
+// Keep in sync with autonomousAgentStatusSchema/autonomousHistorySchema in src/tools/agent-diagnostics.ts.
+const STATE_STATUSES = new Set(['needs-evidence', 'needs-fix', 'retry-fix', 'needs-reproduction', 'changed-failure', 'fixed', 'budget-exhausted', 'blocked']);
+const HISTORY_PHASES = new Set(['diagnosis', 'verification']);
+const HISTORY_VERDICTS = new Set(['fixed', 'not-fixed', 'changed-failure', 'inconclusive']);
+const HISTORY_FINGERPRINT_RE = /^[0-9a-f]{8,64}$/;
 function normalizedValue(value) {
     if (!value)
         return undefined;
@@ -37,6 +42,35 @@ export function baselineFingerprint(baseline) {
     };
     return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 16);
 }
+function validateBaselineShape(baseline, label) {
+    if (typeof baseline !== 'object' || baseline === null) {
+        throw new Error(`Invalid autonomous agent ${label}: expected an object.`);
+    }
+    if (typeof baseline.classification !== 'string' || baseline.classification.length === 0) {
+        throw new Error(`Invalid autonomous agent ${label}: classification must be a non-empty string.`);
+    }
+    if (typeof baseline.crashLikely !== 'boolean') {
+        throw new Error(`Invalid autonomous agent ${label}: crashLikely must be a boolean.`);
+    }
+    if (typeof baseline.faultFunction !== 'string' || baseline.faultFunction.length === 0) {
+        throw new Error(`Invalid autonomous agent ${label}: faultFunction must be a non-empty string.`);
+    }
+    if (typeof baseline.projectFunction !== 'string' || baseline.projectFunction.length === 0) {
+        throw new Error(`Invalid autonomous agent ${label}: projectFunction must be a non-empty string.`);
+    }
+    if (!Number.isInteger(baseline.projectLine) || baseline.projectLine < 0) {
+        throw new Error(`Invalid autonomous agent ${label}: projectLine must be a non-negative integer.`);
+    }
+    if (!Array.isArray(baseline.hypothesisKinds) || baseline.hypothesisKinds.some((item) => typeof item !== 'string')) {
+        throw new Error(`Invalid autonomous agent ${label}: hypothesisKinds must be a string array.`);
+    }
+    if (!Array.isArray(baseline.suspiciousNames) || baseline.suspiciousNames.some((item) => typeof item !== 'string')) {
+        throw new Error(`Invalid autonomous agent ${label}: suspiciousNames must be a string array.`);
+    }
+    if (baseline.projectSourcePath !== undefined && typeof baseline.projectSourcePath !== 'string') {
+        throw new Error(`Invalid autonomous agent ${label}: projectSourcePath must be a string when present.`);
+    }
+}
 export function validateAutonomousAgentState(state) {
     if (state.schemaVersion !== 1) {
         throw new Error(`Unsupported autonomous agent state schema version: ${state.schemaVersion}`);
@@ -47,11 +81,49 @@ export function validateAutonomousAgentState(state) {
     if (!Number.isInteger(state.iteration) || state.iteration < 1 || state.iteration > state.maxIterations) {
         throw new Error(`Invalid autonomous agent iteration: ${state.iteration}. Expected an integer from 1 to maxIterations (${state.maxIterations}).`);
     }
+    if (!STATE_STATUSES.has(state.status)) {
+        throw new Error(`Invalid autonomous agent status: '${state.status}'. Expected one of ${[...STATE_STATUSES].join(', ')}.`);
+    }
+    validateBaselineShape(state.rootBaseline, 'rootBaseline');
+    validateBaselineShape(state.activeBaseline, 'activeBaseline');
     if (state.history.length > 24) {
         throw new Error(`Invalid autonomous agent history length: ${state.history.length}. Maximum is 24 entries.`);
     }
     if (state.history.some((entry) => !Number.isInteger(entry.iteration) || entry.iteration < 0 || entry.iteration > state.iteration)) {
         throw new Error('Invalid autonomous agent history: an entry references an impossible iteration.');
+    }
+    for (let index = 1; index < state.history.length; index += 1) {
+        if (state.history[index].iteration < state.history[index - 1].iteration) {
+            throw new Error('Invalid autonomous agent history: iteration indexes must be monotonically non-decreasing.');
+        }
+    }
+    state.history.forEach((entry, index) => {
+        if (!HISTORY_PHASES.has(entry.phase)) {
+            throw new Error(`Invalid autonomous agent history entry ${index}: unknown phase '${entry.phase}'.`);
+        }
+        if (typeof entry.fingerprint !== 'string' || !HISTORY_FINGERPRINT_RE.test(entry.fingerprint)) {
+            throw new Error(`Invalid autonomous agent history entry ${index}: fingerprint must be 8-64 hex characters.`);
+        }
+        if (typeof entry.summary !== 'string') {
+            throw new Error(`Invalid autonomous agent history entry ${index}: summary must be a string.`);
+        }
+        if (entry.phase === 'verification') {
+            if (entry.verdict === undefined || !HISTORY_VERDICTS.has(entry.verdict)) {
+                throw new Error(`Invalid autonomous agent history entry ${index}: verification requires a known verdict.`);
+            }
+        }
+        else if (entry.verdict !== undefined && !HISTORY_VERDICTS.has(entry.verdict)) {
+            throw new Error(`Invalid autonomous agent history entry ${index}: unknown verdict '${entry.verdict}'.`);
+        }
+    });
+    if (TERMINAL_STATUSES.has(state.status)) {
+        const last = state.history[state.history.length - 1];
+        if (!last || last.phase !== 'verification') {
+            throw new Error(`Invalid autonomous agent state '${state.status}': a terminal state requires a final verification history entry.`);
+        }
+        if (state.status === 'fixed' && last.verdict !== 'fixed') {
+            throw new Error("Invalid autonomous agent state 'fixed': the final verification verdict must be 'fixed'.");
+        }
     }
     const expectedRootFingerprint = baselineFingerprint(state.rootBaseline);
     if (state.rootFingerprint !== expectedRootFingerprint) {
