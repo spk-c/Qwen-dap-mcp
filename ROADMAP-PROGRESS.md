@@ -742,7 +742,7 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
   - **Keine globale Verschmutzung:** globale `settings.json` unverändert (mtime 2026-12-06), globales `extensions/`-Verzeichnis ohne `qwen-dap-mcp`, `trustedFolders.json` nur im isolierten Profil.
 - **CLI-Fallen (dokumentiert):** `QWEN_HOME` isoliert (nicht `QWEN_DIR`); `set VAR=wert &&` in cmd hängt ein Leerzeichen an den Wert; Debug-Log nur mit `--debug` (der Hinweistext „QWEN_CODE_DEBUG=1" ist irreführend — die CLI prüft `DEBUG`/`DEBUG_MODE`); interaktive Installation braucht `echo Y|`-Pipe.
 - **Betroffene Dateien:** `package.json` (`bundledDependencies`), `scripts/check-package-tarball.mjs` (Bundled-Regeln), `qwen-extension.json` (netto unverändert — `npx`-Variante zwischenzeitlich probiert und zurückgenommen)
-- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Commit:** `b7e4f11` `feat(extension): bundle runtime deps so the qwen extension starts without npm install`
 - **Testkommando/Ergebnis:** `npm run check` → **376 Tests, 367 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module; `npm run check:pack` → **1111 Archivdateien verifiziert**, Manifest und Executable OK. E2E: siehe Nachweise oben (isoliertes Profil, echte CLI 0.29.6, Node 26.12.1).
 - **Exit-Code:** 0
 - **Plattform:** win32
