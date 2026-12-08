@@ -291,3 +291,28 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Substring-Matching redet bewusst zu viel (z. B. `tokenizer`) — rein privatsicher, keine Allow-Wirkung; vorher gültige Guard-Approvals mit alten Digesten müssen einmalig erneuert werden (fail-closed-Richtung, keine neue Allow-Entscheidung).
 
 ---
+
+### P1.08 — F-36/42/43/44/46 sicherheitsnahe Vertragsfälle
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befunde (alle zuerst als rote Tests nachgestellt):**
+  - **F-36 (SUSPECTED, bestätigt):** `quoteLldbPath` in `src/adapters/codelldb-dump.ts` escapte nur `"` und `\`, nicht `$` — ein Pfad wie `crash$dollar.dmp` wurde als `crash$dollar.dmp` an LLDB übergeben, wo `$dollar` als Variablen-Substitution expandiert werden konnte (Testzeile: roter Befund `target create -c "...crash$dollar.dmp"` ohne Escape).
+  - **F-42 (CONFIRMED):** `debug_open_dump` war als `READ_ONLY_LOCAL_TOOL_ANNOTATIONS` annotiert, ersetzt aber via `session.start()` still den shared Session-State (inkl. laufender Live-Session).
+  - **F-43 (CONFIRMED):** `childSessionId` in `src/tools/child-debug.ts` hatte nur `.min(1).max(64)`, ohne die Registry-Regex — `'bad id'`, `'.lead'` etc. passeten die Schema-Grenze und scheiterten erst bei `registry.create()` (nach der Tool-Registrierung, aber vor dem Prozess-Start).
+  - **F-44 (SUSPECTED, bestätigt):** `debug_compare_runs` nutzte `Promise.all` ohne Abort — schlägt der eine Snapshot-Branch fehl, lief der andere Branch ohne explizten Abbruch weiter (Rote-Test: `baselineCancelled === false`).
+  - **F-46 (SUSPECTED, bestätigt):** `debug_attach_gdb_remote` akzeptierte leere Eingaben `{}` auf Schema-Ebene; der Fehler kam erst zur Laufzeit aus `resolveGdbDapRemoteEndpoint`.
+- **Fixes:**
+  - `quoteLldbPath` escaped jetzt auch `$` als `\$` (LLDB-Substitution bleibt literal); Reihenfolge: `\`→`/`, dann `"`→`\"`, dann `$`→`\$`.
+  - `debug_open_dump`: Annotation auf `SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS` (konsistent mit `debug_dump_batch`; startet/resetet die Shared-Session, führt den Target nie aus). Vor `session.start()` wird der Vor-Zustand per `session.snapshot()` erfasst; wenn vorher eine Session lief/initialisiert/postmortem war, meldet das Ergebnis `replacedSession` (adapterId, adapterRunning, initialized, wasPostmortem, Note) statt still zu ersetzen. `debugOpenDumpOutputSchema` deklariert `replacedSession` explizit.
+  - `SESSION_ID_PATTERN` aus `session-registry.ts` exportiert und als Single Source of Truth in `child-debug.ts` (`.regex(SESSION_ID_PATTERN)` ergänzt), `session-routing.ts`, `register-session-tools.ts` und `register-differential-tools.ts` wiring — die vier duplicierten Regex-Literale sind vereinheitlicht (kein Verhaltenswechsel, nur Drift-Vermeidung).
+  - `debug_compare_runs`: jeder Snapshot-Branch ruft bei Fehler `operation.abort(...)` mit Branch-Rolle + Fehlermessage auf; der Pending-Branch wird über das Operation-Context-Signal sauber cancelt (DAP-Requests respektieren das Signal bereits), Original-Fehler propagiert.
+  - `debug_attach_gdb_remote`: `superRefine` erzwingt auf Schema-Ebene genau eine Endpoint-Form (`target` ODER `host`+`port`); Runtime-Resolver bleibt als Defense-in-depth bestehen (inkl. „nicht beide Formen").
+- **Betroffene Dateien:** `src/adapters/codelldb-dump.ts`, `src/dap/session-registry.ts`, `src/tools/register-dump-tools.ts`, `src/tools/child-debug.ts`, `src/tools/session-routing.ts`, `src/tools/register-session-tools.ts`, `src/tools/register-differential-tools.ts`, `src/tools/register-gdb-dap-tools.ts`, `src/tools/agent-output.ts` (+ generierte Spiegel in `src/*.js`/`dist/*.js`), `test/adapter-config-regression.test.mjs`, `test/tool-lifecycle-regression.test.mjs`, neu: `test/child-debug-regression.test.mjs`, `test/differential-tools-regression.test.mjs`, `test/gdb-dap-tools-regression.test.mjs`
+- **Commit:** `34b55cd` `fix(tools): harden P1.08 contract cases - LLDB dollar escaping, dump session replacement report, shared session ID regex, differential abort, remote endpoint schema`
+- **Testkommando/Ergebnis:** rote Phase 8/27 fails (alle fünf Findings belegt); gezielte Suite danach 27/27 pass; `npm run check` → **274 Tests, 268 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** `$`-Escaping mit realtem Datei-Path (Filename enthält `$`), Annotation-DeepEqual + replacedSession (aktiv vs. idle), Schema- vs. Registry-Pattern-Parität für childSessionId (gültig/ungültig je Schema+Registry), Differential-Abort (Pending-Branch cancelt, Active-Requests auf 0) + Happy-Path-Diff, Remote-Endpoint-Schema (leer/host-only/port-only/beide Formen/valide Formen) + Handler-Fail-Closed
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** LLDB-`\$`-Escape ist an der Command-Interpreter-Doku orientiert, nicht gegen einen echten LLDB-Adapter reproduced (kein CodeLLDB auf dieser Maschine); die `replacedSession`-Meldung ersetzt die vorherige Session immer noch (nur nicht mehr still) — ein expliziter Reset-Konflikt könnte später als eigene Aufgabe folgen.
+
+---
