@@ -272,3 +272,22 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Windows bleibt ohne atomares `O_NOFOLLOW`; die `fstat`-Identitätsprüfung ist die dokumentierte Mitigation (SymLink zum selben Datei-Objekt ist harmlos). Depth-/Anzahl-Limits sind bewusst eng gewählt (128/100) — größere Bundle müssen gesplittet werden.
 
 ---
+
+### P1.07 — F-31 HOL Guard
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `sanitizeValue` warf im generischen Array-Zweig den `keyHint` weg, und die Sensitiv-Prüfung war Exakt-Matching — plurale/abgeleitete Credential-Keys (`passwords`, `tokens`, `apiKeys`, `credentials`) leakten ihre Arrays komplett (`{passwords:['secret-a']}` → Klartext im Guard-Receipt). Zusätzlich erzeugte dasselbe Secret zwei verschiedene HMAC-Digests (CLI-Fläche `--token` hashete den Rohstring, strukturierte Fläche `canonicalJson(value)`) — keine Gleichwertigkeit über Oberflächen, Hash pro Wert doppelt berechnet.
+- **Fix:**
+  - `isSensitiveArgumentKey`: Substring-Matching über `SENSITIVE_ARGUMENT_KEYS` (fail-closed, analog zur Logger-Redaction) — `passwords`/`tokens`/`apiKeys`/`credentials` treffen jetzt zu.
+  - Array-Zweig reicht `keyHint` an die Elemente durch; Array-Elemente erben so den Key-Kontext.
+  - `privacyDigest` memoisiert HMAC-Digests (Cache-Limit 4096, dann Clear); `redactedArgText` nutzt dasselbe `canonicalJson`-Material wie `redactedValue` — ein Secret ergibt jetzt über beide Oberflächen einen identischen Digest, Doppelhashes entfallen.
+  - Python-Bridge unverändert: Timeout (SIGKILL + `DapError`), malformed JSON/Decision und Nicht-Null-Exit waren bereits fail-closed (durch bestehende Regressionstests belegt).
+- **Betroffene Dateien:** `src/dap/hol-guard-policy.ts` (+ generierte Spiegel), `test/hol-guard-security-regression.test.mjs` (+2 Tests)
+- **Commit:** `9b00985` `fix(dap): inherit key context in HOL Guard array sanitization and unify redaction digests`
+- **Testkommando/Ergebnis:** `node --test test/hol-guard-security-regression.test.mjs` → 27/27 pass (vorher 2 rot); `npm run check` → **265 Tests, 259 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** plurale Credential-Keys in Arrays (flach + verschachtelt), CLI-/Struktur-Digest-Gleichheit, bestehende Redaction-/Äquivalenz-/Zyklus-/Fail-Closed-Tests unverändert grün
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Substring-Matching redet bewusst zu viel (z. B. `tokenizer`) — rein privatsicher, keine Allow-Wirkung; vorher gültige Guard-Approvals mit alten Digesten müssen einmalig erneuert werden (fail-closed-Richtung, keine neue Allow-Entscheidung).
+
+---
