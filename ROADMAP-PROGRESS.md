@@ -749,3 +749,24 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Tarball-Wachstum auf 3,2 MB (Bundled-Deps) — für eine Extension akzeptabel, da die CLI kein `npm install` nachholt. Die beiden veröffentlichten Installationsformen (npm-Registry, GitHub-Release) brauchen das v0.20.0-Release-Artefakt mit Bundled-Deps; bis dahin ist die lokale Tarball-Form die funktionierende Route.
 
 ---
+
+### P3.02 — Skill native-runtime-debug optimieren
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** klare Auswahl der 18 Agent-Tools, kurze decision trees Crash/Hang/Dump/Compare/Writer, strukturierte Evidenz vor Änderung, Stop-Gründe/Timeouts, kleinster Fix und Repro. Keine Annahmen über Debugger-Installation. DoD: Skill-Links/Toolnamen entsprechen tatsächlichem tools/list; keine unnötigen Token-Blöcke.
+- **Befund (Alt-Zustand, gemessen):** SKILL.md referenzierte 46 `debug_*`-Namen, davon **30 außerhalb des Default-Agent-Tiers** ohne Tier-Kennzeichnung (13 nur `forensics`, 17 nur `full`) — ein Agent im Default-Toolset hätte 30 nicht existente Tools angerufen. Zusätzlich: `docs/advanced-runtime-debugging.md` als Doku-Link existierte nicht (tatsächliche Datei: `docs/runtime-debugging-v2.md`); die beiden Agent-Tools `debug_status` und `debug_open_dump` kamen gar nicht vor; die Dump-Inspect-Liste und der Raw/Live-Fallback nutzten durchgehend Full-Tier-Tools (`debug_threads`, `debug_stack`, `debug_codelldb_info`, `debug_start_codelldb`, …) ohne Kennzeichnung; Länge 23.748 Zeichen bei mehrfacher Wiederholung derselben Crash-Workflow-Erklärungen.
+- **Fix:** SKILL.md neu strukturiert (9.981 Bytes, −58 %): (1) Tool-selection-Tabelle mit allen 18 Agent-Tools und je Ein-Zeilen-Zweck + exakten Mode-Enums aus den echten Input-Schemas (`debug_this_crash`: `current|live|codelldb|lldb-dap|gdb|dump`, `debug_this_hang`: `current|live|codelldb|lldb-dap|gdb`); (2) fünf kurze Decision Trees (Crash/Hang/Dump/Compare/Writer); (3) Forensics- und Full-Tier explizit als solche gelistet; (4) Abschnitte „Evidence before change" (Stop-Gründe/Timeouts, kleinster Fix am frühesten source-bestätigten Producer, Repro nur mit sauberem Terminal-Exit, `verificationQuality` extern-unbestätigt) und „Interpretation rules" (Poison-Werte, Operand-Regel, faultLocation vs projectFrame, first-chance, Windows-DebugBreak, Autonomous-States, Rollback-Policy) kompakt erhalten; (5) Doku-Links auf tatsächlich existierende Dateien korrigiert und explizit als Repo-Doku (nicht im npm-Paket) gekennzeichnet. Keine Annahme eines installierten Debuggers — Adapter-Discovery als erster Schritt, unsupported capabilities werden gemeldet.
+- **Neuer Gate-Test (`test/skill-tool-consistency.test.mjs`, 5 Tests):**
+  1. Alle im Skill genannten `debug_*`-Namen sind im echten Full-Toolset registriert (Subprozess `tools/list`).
+  2. Alle 18 Agent-Tools kommen vor; Agent-Toolset hat exakt 18 Namen; Tool-Selection-Section + Tier-Kennzeichnungen vorhanden.
+  3. Der Skill listet die vollständige Forensics-Tier (alle 13 über Agent hinaus).
+  4. Alle `docs/*.md`-Links des Skills existieren im Repo.
+  5. Default-Toolset (ohne Env-Overrides, Profil-Env gelöscht) exponiert exakt die 18 Agent-Tools.
+- **Betroffene Dateien:** `skills/native-runtime-debug/SKILL.md` (Neufassung), neu `test/skill-tool-consistency.test.mjs`
+- **Commit:** (folgt im Commit dieser Aufgabe)
+- **Testkommando/Ergebnis:** `node --test test/skill-tool-consistency.test.mjs` → **5/5 pass** (nach Pfad-Korrektur im Test: `dirname(fileURLToPath(new URL('../',…)))` schnitt das Repo-Root wegen Trailing-Separator ab); `npm run check` → **381 Tests, 372 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 42 Links OK; check:package v0.19.4, 52 Module.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; die Tool-Namen sind jetzt durch den Konsistenz-Test an `src/toolset.js` und das echte `tools/list` verankert — künftige Toolset-Änderungen brechen den Test, bis Skill und Tier-Listen nachgezogen werden.
+
+---
