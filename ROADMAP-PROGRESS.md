@@ -253,3 +253,22 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Key-Substrat-Matching (`session`, `jwt`) ist bewusst fail-closed und kann harmlose Keys (z. B. `jwtHeader`) mitredacten; kein Leak-Risiko, nur Konsistenz.
 
 ---
+
+### P1.06 — F-26/F-48 Evidence-Dateigrenzen
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** Import/Accept waren nur per Dateigröße (8 MiB) begrenzt — JSON-Tiefe und Anzahl der Hypothesen waren unbegrenzt (tiefe Struktur + `JSON.stringify` auf Exportseite → RangeError/TypeError statt typed error, Zyklen → ungetypter TypeError); `.qwen-dap.sarif.json` war im Import nicht explizit abgedeckt; die Windows-`O_NOFOLLOW`-Lücke war nur implizit kodiert.
+- **Fix:**
+  - Neues `assertBoundedJsonDepth` (iterativer DFS mit Pfad-Set): max. 128 Nesting-Ebenen, Zyklen → typed `DapError`; gilt für Export (`assertBounded` vor `JSON.stringify`) und Import (nach `JSON.parse`).
+  - Import-Limit `MAX_EVIDENCE_HYPOTHESES = 100` mit typed error; bestehende 8-MiB-Grenze, Cap+1-Lesen und `fstat`-Ino/Dev-Identitätsprüfung bleiben.
+  - F-26 explizit dokumentiert: Code-Kommentar in `importEvidenceBundle` (Windows ohne `O_NOFOLLOW`; `fstat`-Identität als Mitigation; Junctions/Reparse-Points über `lstat`-Prüfung; symlinkte Elternverzeichnisse bewusst traversabel) + Absatz im Security-Abschnitt von `docs/README.md`.
+  - Bestehende Leftover-Absicherung verifiziert: Temp-Datei (`wx` + Zufallsname) wird nach `link`/`rename` in `finally` entfernt; Tests beweisen „keine Teil-Dateien nach Fehlern“.
+- **Betroffene Dateien:** `src/evidence-bundle.ts` (+ generierte Spiegel), `test/evidence-import.test.mjs` (+4 Tests), `docs/README.md`
+- **Commit:** `13b10ea` `fix(evidence): bound JSON depth and hypothesis count, document Windows identity limits`
+- **Testkommando/Ergebnis:** `node --test test/evidence-import.test.mjs` → 5/5 pass (vorher 2 rot); `npm run check` → **263 Tests, 257 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** `.qwen-dap.sarif.json`-Roundtrip, Symbolic-Link-Import/-Export-Ziel abgelehnt, Junction-Pfad nutzbar, Depth-Limit (Import+Export, 200 Ebenen rot/100 grün), 101 vs. 100 Hypothesen, Zyklus-Typed-Error, keine `.tmp`-/Teil-Dateien nach Erfolg und Fehlschlag, fehlendes Verzeichnis/fehlende Datei als typed errors — alle Tests ausschließlich im temp-Verzeichnis
+- **Exit-Code:** 0
+- **Plattform:** win32 (Developer-Mode: File-Symlinks und Junctions beide ohne Adminrechte erzwingbar)
+- **Offene Risiken:** Windows bleibt ohne atomares `O_NOFOLLOW`; die `fstat`-Identitätsprüfung ist die dokumentierte Mitigation (SymLink zum selben Datei-Objekt ist harmlos). Depth-/Anzahl-Limits sind bewusst eng gewählt (128/100) — größere Bundle müssen gesplittet werden.
+
+---
