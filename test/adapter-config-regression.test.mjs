@@ -288,6 +288,31 @@ test('CodeLLDB dump builder escapes dollar signs so LLDB never expands path vari
   });
 });
 
+test('CodeLLDB dump builder escapes backslashes so Windows-style paths stay literal',()=>{
+  const root=mkdtempSync(join(tmpdir(),'qwen-dap-backslash-'));
+  try {
+    // Backslashes are valid in file names on every supported OS; the resolved
+    // path must reach the LLDB command as escaped \\ pairs (CodeQL js/incomplete-sanitization fix).
+    const dir=join(root,'crash\\folder');
+    mkdirSync(dir,{recursive:true});
+    const dump=join(dir,'dump.dmp');
+    writeFileSync(dump,'fake dump');
+    const config=buildCodeLldbDumpConfiguration({dumpPath:dump});
+    const command=config.targetCreateCommands[0];
+    assert.ok(command.startsWith('target create -c "'),command);
+    assert.ok(command.endsWith('"'),command);
+    const rawBackslashes=(dump.match(/\\/g)??[]).length;
+    assert.ok(rawBackslashes>0,'fixture path must contain backslashes');
+    const escapedPairs=(command.match(/\\\\/g)??[]).length;
+    assert.equal(escapedPairs,rawBackslashes,`every backslash must be escaped: ${command}`);
+    // No unescaped lone backslash may remain: after removing escaped pairs and
+    // the wrapping quotes, every backslash character is gone.
+    const body=command.slice('target create -c "'.length,-1);
+    const stripped=body.replace(/\\\\/g,'');
+    assert.ok(!stripped.includes('\\'),`no lone backslash may remain: ${command}`);
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
 test('CodeLLDB dump builder rejects command-breaking newlines before resolving paths',()=>{
   for(const path of ['bad\nprocess launch','bad\rprocess attach','bad\u0000path']){
     assert.throws(()=>buildCodeLldbDumpConfiguration({dumpPath:path}),/must not contain/,JSON.stringify(path));
