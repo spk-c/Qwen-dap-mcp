@@ -21,7 +21,7 @@ function snapshot(overrides = {}) {
   };
 }
 
-function mockSession() {
+function mockSession(snapshotOverrides = {}) {
   const session = {
     connection: {},
     lifecycles: [],
@@ -40,7 +40,8 @@ function mockSession() {
       adapterId: 'codelldb',
       postmortem: session.postmortem,
       recentEvents: [],
-      recentAdapterStderr: []
+      recentAdapterStderr: [],
+      ...snapshotOverrides
     }),
     async start() { return { capabilities: {} }; },
     async attach() { return { attached: true }; },
@@ -91,8 +92,12 @@ test('debug_dump_batch declares its session mutation and resets the session afte
     idempotentHint: true,
     openWorldHint: false
   });
-  assert.equal(tools.get('debug_open_dump').meta.annotations.readOnlyHint, true,
-    'single-dump inspection still keeps its postmortem state for the caller');
+  assert.deepEqual(tools.get('debug_open_dump').meta.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  }, 'opening a dump starts/resets the shared adapter session, so it is not read-only');
   const root = mkdtempSync(join(tmpdir(), 'qwen-dump-batch-'));
   try {
     writeFileSync(join(root, 'crash.dmp'), 'fixture dump');
@@ -102,6 +107,45 @@ test('debug_dump_batch declares its session mutation and resets the session afte
     assert.equal(result.structuredContent.failed, 0);
     assert.deepEqual(result.structuredContent.selected, ['crash.dmp']);
     assert.equal(session.resetCalls, 1, 'the successful dump run resets the shared session, so the tool is not read-only');
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('debug_open_dump reports the replaced session instead of resetting silently', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-dump-open-'));
+  const dump = join(root, 'crash.dmp');
+  writeFileSync(dump, 'fixture dump');
+  try {
+    const session = mockSession();
+    const tools = new Map();
+    const server = { registerTool(name, meta, handler) { tools.set(name, { meta, handler }); } };
+    registerDumpTools(server, session);
+    const result = await tools.get('debug_open_dump').handler({ dumpPath: dump, adapterPath: process.execPath });
+    assert.equal(result.isError, undefined);
+    assert.equal(result.structuredContent.replacedSession.adapterId, 'codelldb');
+    assert.equal(result.structuredContent.replacedSession.adapterRunning, true);
+    assert.equal(result.structuredContent.replacedSession.wasPostmortem, false);
+    assert.match(result.structuredContent.replacedSession.note, /replaced/i);
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('debug_open_dump omits replacedSession when no previous session ran', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-dump-open-idle-'));
+  const dump = join(root, 'crash.dmp');
+  writeFileSync(dump, 'fixture dump');
+  try {
+    const session = mockSession({ adapterRunning: false, adapterId: undefined, initialized: false });
+    const tools = new Map();
+    const server = { registerTool(name, meta, handler) { tools.set(name, { meta, handler }); } };
+    registerDumpTools(server, session);
+    const result = await tools.get('debug_open_dump').handler({ dumpPath: dump, adapterPath: process.execPath });
+    assert.equal(result.isError, undefined);
+    assert.equal(result.structuredContent.replacedSession, undefined);
   }
   finally {
     rmSync(root, { recursive: true, force: true });

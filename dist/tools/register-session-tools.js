@@ -1,11 +1,12 @@
 import * as z from 'zod/v4';
+import { SESSION_ID_PATTERN } from '../dap/session-registry.js';
 import { debugSessionsOutputSchema, structuredResult } from './agent-output.js';
 import { SESSION_TEARDOWN_ANNOTATIONS } from './tool-annotations.js';
 const sessionIdSchema = z
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+    .regex(SESSION_ID_PATTERN);
 function errorResult(error) {
     const message = error instanceof Error ? error.message : String(error);
     return { content: [{ type: 'text', text: message }], isError: true };

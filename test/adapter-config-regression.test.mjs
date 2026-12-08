@@ -199,6 +199,21 @@ test('CodeLLDB dump builder escapes spaces and keeps attach strictly postmortem'
   });
 });
 
+test('CodeLLDB dump builder escapes dollar signs so LLDB never expands path variables',()=>{
+  fixture(({root})=>{
+    const dollarDump=join(root,'crash$dollar.dmp');
+    writeFileSync(dollarDump,'fake dump');
+    const config=buildCodeLldbDumpConfiguration({dumpPath:dollarDump});
+    const command=config.targetCreateCommands[0];
+    assert.ok(command.includes('\\$dollar.dmp'),command);
+    const dollars=(command.match(/\$/g)??[]).length;
+    const escaped=(command.match(/\\\$/g)??[]).length;
+    assert.ok(dollars>0,'the fixture path must contain a dollar sign');
+    assert.equal(dollars,escaped,`every dollar sign must be escaped: ${command}`);
+    assert.ok(config.targetCreateCommands[0].startsWith('target create -c "'));
+  });
+});
+
 test('CodeLLDB dump builder rejects command-breaking newlines before resolving paths',()=>{
   for(const path of ['bad\nprocess launch','bad\rprocess attach','bad\u0000path']){
     assert.throws(()=>buildCodeLldbDumpConfiguration({dumpPath:path}),/must not contain/,JSON.stringify(path));

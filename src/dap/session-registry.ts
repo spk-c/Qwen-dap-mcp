@@ -3,7 +3,7 @@ import { DapError } from './errors.js';
 import { GuardedDapSession } from './guarded-session.js';
 export const DEFAULT_DAP_SESSION_ID = 'default';
 export const DEFAULT_MAX_DAP_SESSIONS = 8;
-const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export type DapSessionRegistryOptions = {
     defaultSessionId?: string;
     maxSessions?: number;

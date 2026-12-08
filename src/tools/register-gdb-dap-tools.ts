@@ -114,6 +114,24 @@ export function registerGdbDapTools(server: McpServer, session: GuardedDapSessio
             target: z.string().min(1).optional().describe('Backward-compatible TCP host:port form only, for example localhost:1234 or [::1]:1234. Arbitrary GDB target syntax is rejected.'),
             program: z.string().min(1).optional().describe('Optional local unstripped executable used for matching symbols; it must match the remote target binary.'),
             breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured after connecting to the authorized endpoint.'),
+        }).superRefine((value, context) => {
+            const hasTarget = typeof value.target === 'string' && value.target.trim().length > 0;
+            const hasHost = typeof value.host === 'string' && value.host.trim().length > 0;
+            const hasPort = value.port !== undefined;
+            if (!hasTarget && !(hasHost && hasPort)) {
+                context.addIssue({
+                    code: 'custom',
+                    path: ['host'],
+                    message: 'debug_attach_gdb_remote requires either target (TCP host:port) or both host and port.',
+                });
+            }
+            if (hasTarget && (hasHost || hasPort)) {
+                context.addIssue({
+                    code: 'custom',
+                    path: ['target'],
+                    message: 'Specify either target or host+port for GDB remote attach, not both forms.',
+                });
+            }
         }),
     }, wrap(async ({ host, port, target, program, breakpoints }: RemoteAttachArgs) => {
         const remoteOptions = {

@@ -1,9 +1,10 @@
 import * as z from 'zod/v4';
+import { SESSION_ID_PATTERN } from '../dap/session-registry.js';
 const sessionIdSchema = z
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    .regex(SESSION_ID_PATTERN)
     .describe('Optional DAP session ID. Omit to use the backward-compatible default session.');
 function extendInputSchema(config) {
     const inputSchema = config?.inputSchema;

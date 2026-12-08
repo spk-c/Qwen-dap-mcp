@@ -147,6 +147,13 @@ export const debugOpenDumpOutputSchema = z.object({
     adapter: z.unknown(),
     capabilities: z.unknown(),
     attach: z.unknown(),
+    replacedSession: z.object({
+        adapterId: z.string(),
+        adapterRunning: z.boolean(),
+        initialized: z.boolean(),
+        wasPostmortem: z.boolean(),
+        note: z.string(),
+    }).optional(),
     snapshot: runtimeSnapshotOutputSchema,
     guidance: z.object({
         canInspect: z.array(z.string()),

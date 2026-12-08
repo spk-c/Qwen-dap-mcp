@@ -1,13 +1,13 @@
 import * as z from 'zod/v4';
 import type { McpServer } from '@modelcontextprotocol/server';
-import type { DapSessionRegistry } from '../dap/session-registry.js';
+import { SESSION_ID_PATTERN, type DapSessionRegistry } from '../dap/session-registry.js';
 type SessionToolConfig = { inputSchema?: z.ZodObject<z.ZodRawShape> };
 
 const sessionIdSchema = z
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    .regex(SESSION_ID_PATTERN)
     .describe('Optional DAP session ID. Omit to use the backward-compatible default session.');
 function extendInputSchema(config: unknown): unknown {
     const inputSchema = (config as SessionToolConfig | null | undefined)?.inputSchema;
