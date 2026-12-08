@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync,readdirSync,symlinkSync,lstatSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,readdirSync,symlinkSync,lstatSync,mkdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {exportEvidenceBundle,importEvidenceBundle} from '../src/evidence-bundle.js';
+import {exportEvidenceBundle,importEvidenceBundle,buildSarif,renderEvidenceMarkdown} from '../src/evidence-bundle.js';
 test('imports only dedicated bounded structured evidence files', () => {
   const dir=mkdtempSync(join(tmpdir(),'qwen-evidence-'));
   try {
@@ -103,4 +103,48 @@ test('F-48: exports leave no temporary or partial files behind, failed exports k
     assert.deepEqual(readdirSync(dir),['clean.qwen-dap.json']);
     assert.throws(()=>importEvidenceBundle(join(dir,'gone.qwen-dap.json')),/does not exist/);
   } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('F-20: SARIF informationUri points at the maintained fork repository', () => {
+  const sarif = buildSarif({ hypotheses: [] });
+  assert.equal(sarif.runs[0].tool.driver.informationUri, 'https://github.com/spk-c/Qwen-dap-mcp');
+});
+
+test('F-25: BigInt evidence is controlled-serialized instead of throwing a TypeError', () => {
+  const dir=mkdtempSync(join(tmpdir(),'qwen-evidence-'));
+  try {
+    const target=join(dir,'big.qwen-dap.json');
+    const output=exportEvidenceBundle({path:target,evidence:{count:9007199254740993n,nested:{flag:2n}}});
+    assert.equal(output.format,'json');
+    const imported=importEvidenceBundle(target);
+    assert.equal(imported.evidence.count,'9007199254740993');
+    assert.equal(imported.evidence.nested.flag,'2');
+    const markdown=renderEvidenceMarkdown({hypotheses:[],extra:{big:5n}});
+    assert.match(markdown,/"big": "5"/);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('F-25: direct markdown rendering marks circular references instead of throwing', () => {
+  const cyclic={marker:'c'};cyclic.self=cyclic;
+  const markdown=renderEvidenceMarkdown(cyclic);
+  assert.match(markdown,/\[Circular\]/);
+});
+
+test('F-27: generated SARIF JSON exports are gitignored', () => {
+  const gitignore=readFileSync(new URL('../.gitignore',import.meta.url),'utf8');
+  assert.ok(gitignore.split(/\r?\n/).includes('*.qwen-dap.sarif.json'));
+});
+
+test('F-28: current documentation states the build-enforced 52 runtime modules', () => {
+  const expectations=[
+    ['README.md','source of truth for 52 runtime modules'],
+    ['docs/README.md','authoritative runtime sources** (52 modules)'],
+    ['docs/typescript-migration.md','all **52 runtime modules compiler coverage**'],
+    ['CONTRIBUTING.md','(52 runtime modules)'],
+  ];
+  for(const [file,phrase] of expectations){
+    const content=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    assert.ok(content.includes(phrase),file+' must state: '+phrase);
+    assert.ok(!content.includes('51 runtime modules'),file+' must not claim 51 runtime modules');
+  }
 });

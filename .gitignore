@@ -10,6 +10,7 @@ coverage/
 *.dump
 *.sarif
 *.qwen-dap.json
+*.qwen-dap.sarif.json
 *.qwen-dap.md
 .playwright-mcp/
 .qwen/settings.json

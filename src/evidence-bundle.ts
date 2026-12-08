@@ -27,8 +27,25 @@ type EvidenceExportOptions = {
 const MAX_EVIDENCE_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_EVIDENCE_JSON_DEPTH = 128;
 const MAX_EVIDENCE_HYPOTHESES = 100;
+function stringifyEvidence(value: unknown, space?: number): string {
+    // BigInt becomes its decimal string and repeated references become a
+    // '[Circular]' marker so evidence never dies on a raw JSON.stringify
+    // TypeError; the export path additionally rejects cycles with a typed
+    // DapError before serialization (assertBoundedJsonDepth).
+    const seen = new Set<object>();
+    return JSON.stringify(value, (key, child: unknown) => {
+        if (typeof child === 'bigint')
+            return child.toString();
+        if (child === null || typeof child !== 'object')
+            return child;
+        if (seen.has(child))
+            return '[Circular]';
+        seen.add(child);
+        return child;
+    }, space);
+}
 function jsonSize(value: unknown): number {
-    return Buffer.byteLength(JSON.stringify(value) as string, 'utf8');
+    return Buffer.byteLength(stringifyEvidence(value), 'utf8');
 }
 function assertBoundedJsonDepth(value: unknown): void {
     const visit = (node: unknown, depth: number, path: Set<object>): void => {
@@ -115,7 +132,7 @@ export function buildSarif(evidence: EvidenceRecord) {
                 tool: {
                     driver: {
                         name: 'qwen-dap-mcp',
-                        informationUri: 'https://github.com/SLP-DEV1/qwen-dap-mcp',
+                        informationUri: 'https://github.com/spk-c/Qwen-dap-mcp',
                         rules: [...new Set(results.map((result) => result.ruleId))].map((id) => ({
                             id,
                             shortDescription: { text: id },
@@ -147,7 +164,7 @@ export function renderEvidenceMarkdown(evidence: EvidenceRecord) {
         }
         lines.push('');
     }
-    lines.push('## Structured evidence', '', '```json', JSON.stringify(evidence, null, 2), '```', '');
+    lines.push('## Structured evidence', '', '```json', stringifyEvidence(evidence, 2), '```', '');
     return lines.join('\n');
 }
 export function exportEvidenceBundle(options: EvidenceExportOptions) {
@@ -156,7 +173,7 @@ export function exportEvidenceBundle(options: EvidenceExportOptions) {
     const target = writableTarget(options.path, options.overwrite ?? false, format);
     const content = format === 'markdown'
         ? renderEvidenceMarkdown(options.evidence as EvidenceRecord)
-        : JSON.stringify(format === 'sarif' ? buildSarif(options.evidence as EvidenceRecord) : options.evidence, null, 2);
+        : stringifyEvidence(format === 'sarif' ? buildSarif(options.evidence as EvidenceRecord) : options.evidence, 2);
     const bytes = Buffer.byteLength(content, 'utf8');
     if (bytes > MAX_EVIDENCE_FILE_BYTES) {
         throw new DapError('Rendered evidence output is ' + bytes + ' bytes; maximum is ' + MAX_EVIDENCE_FILE_BYTES + ' bytes.');

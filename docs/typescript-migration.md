@@ -10,7 +10,7 @@ This is a behavior-preserving source-language migration based on the **current 0
 
 ## Static typing status
 
-The initial migration left 14 modules under `// @ts-nocheck`. The follow-up now gives all **51 runtime modules compiler coverage**, with no `@ts-nocheck` opt-outs. `npm run check:types` enforces that coverage in CI.
+The initial migration left 14 modules under `// @ts-nocheck`. The follow-up now gives all **52 runtime modules compiler coverage**, with no `@ts-nocheck` opt-outs. `npm run check:types` enforces that coverage in CI.
 
 The DAP transport uses the published `@vscode/debugprotocol` response/event interfaces. Its `body` is intentionally dynamic at the protocol boundary, while operation deadlines, request-local session ownership, HOL Guard configuration, rr options, hang observations, runtime snapshot bounds and report structures now have explicit types.
 
