@@ -64,7 +64,10 @@ jobs:
           # Package set mirrors rr's own github-actions-build.sh recipe:
           # g++-multilib for the -m32 capability check, capnproto for the
           # capnp code generator, zlib/zstd for ELF compression handling.
-          sudo apt-get install -y --no-install-recommends gdb g++ cmake ninja-build pkg-config g++-multilib libacl1-dev zlib1g-dev libzstd1 libzstd-dev capnproto libcapnp-dev python3
+          # lldb and python3-pexpect satisfy rr's WILL_RUN_TESTS configure-time
+          # probes (gdb/lldb binary probe via --version, pexpect import check);
+          # jq avoids the CMake tooling warning during configure.
+          sudo apt-get install -y --no-install-recommends gdb lldb python3-pexpect jq g++ cmake ninja-build pkg-config g++-multilib libacl1-dev zlib1g-dev libzstd1 libzstd-dev capnproto libcapnp-dev python3
           # Mirror rr's own CI environment (github-actions-test.sh): level 0
           # perf_event_paranoid for unprivileged recording, relaxed Yama and
           # AppArmor user-namespace restrictions for the replay path.

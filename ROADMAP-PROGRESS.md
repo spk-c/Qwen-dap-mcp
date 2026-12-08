@@ -1456,3 +1456,22 @@ CI-Run für `ef740bd` abwarten (inkl. CodeQL-Check → 0 neue Alerts erwartet) �
 PR für den rr-Quellbuild-Fix opened → CI-Lauf abwarten (inkl. `native-linux-rr` mit rr-5.10.0-Quellbuild) → bei Grün: Squash-Merge nach `main` → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
 
 ---
+
+### CI-Fixbatch #4 Follow-up: lldb-Probe im rr-Quellbuild (2026-12-08)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Merge-Resolution vor PR #82:** PR #81 war als `def4570` squash-merged, dadurch lag der Merge-Base nur bei `1f39c31` — alle 6 geänderten Dateien conflicted (add/add bzw. Content). `git merge origin/main -X ours` auf `roadmap/v0.20.0` → Merge-Commit `1856588`, Baum identisch zu `cff287d` (Diff leer), PR #82 `MERGEABLE`.
+- **Befund CI-Lauf `1856588`:** 7/8 Workflows success; `Native debugger end-to-end` (Run 48173612583) fiel in `native-linux-rr` beim cmake-Configure von rr 5.10.0 mit `CMake Error at CMakeLists.txt:472 (message): Couldn't find lldb.` zurück. rr prüft bei `WILL_RUN_TESTS` (Default via `BUILD_TESTS`, `CMakeLists.txt:62`) die Binaries `gdb` und `lldb` per `--version`-Aufruf (`CMakeLists.txt:464-474`) plus den Python-Import `pexpect` (`CMakeLists.txt:443-457`) und warnt ohne `jq` (`CMakeLists.txt:459-462`). Die apt-Zeile des Jobs hatte nur `gdb`, aber kein `lldb`.
+- **Änderung:** `.github/workflows/native-debug.yml` — apt-Zeile um `lldb python3-pexpect jq` ergänzt (rr' eigenes CI-Rezept nutzt `gdb lldb python3-pexpect jq`; alle drei Pakete in Ubuntu noble verfügbar, `lldb` → 18).
+- **Betroffene Dateien:** `.github/workflows/native-debug.yml`, `ROADMAP-PROGRESS.md`
+- **Testkommando/Ergebnis:** Kein Code-Change (nur Workflow-YAML + Journal) — volles Gate läuft im CI; CI-Lauf des neuen Branch-HEADs folgt.
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1 (lokal); ubuntu-24.04 (CI)
+
+---
+
+### Nächste konkrete Aktion (Stand CI-Fixbatch #4 Follow-up):
+
+CI-Lauf des neuen Branch-HEADs abwarten (8/8 successes erwartet, insbesondere `native-linux-rr` mit rr-5.10.0-Quellbuild) → bei Grün: Squash-Merge PR #82 nach `main` → main-Workflow-Läufe abwarten → Tag `v0.20.0` → Release-Workflow (OIDC Trusted Publishing) → npm- und MCP-Registry-Version verifizieren → Smoke-Test des veröffentlichten Artefakts.
+
+---
