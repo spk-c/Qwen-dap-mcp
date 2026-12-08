@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { statSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { resolveExistingDirectory } from '../local-path.js';
 import { logger } from '../logger.js';
 import { DapError, DapRequestError, DapTimeoutError, spawnFailureHint } from './errors.js';
@@ -39,11 +39,13 @@ function waitForChildExit(child, timeoutMs) {
     });
 }
 const JAVASCRIPT_ADAPTER_EXTENSIONS = new Set(['.mjs', '.cjs', '.js']);
-function isJavaScriptAdapterFile(command) {
+function isJavaScriptAdapterFile(command, cwd) {
     if (!JAVASCRIPT_ADAPTER_EXTENSIONS.has(extname(command).toLowerCase()))
         return false;
     try {
-        return statSync(command).isFile();
+        // The spawn runs in `cwd`, so a relative adapter path must be
+        // checked there instead of against process.cwd().
+        return statSync(cwd ? resolve(cwd, command) : command).isFile();
     }
     catch {
         return false;
@@ -118,7 +120,7 @@ export class DapConnection extends EventEmitter {
         // adapters through the current Node runtime instead.
         let command = options.command;
         let args = options.args ?? [];
-        if (isJavaScriptAdapterFile(command)) {
+        if (isJavaScriptAdapterFile(command, cwd)) {
             command = process.execPath;
             args = [options.command, ...args];
         }

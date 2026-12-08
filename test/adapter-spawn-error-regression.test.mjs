@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chmodSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {chmodSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -66,6 +66,24 @@ test('a JavaScript adapter file runs through the current Node runtime', {timeout
     assert.ok(Array.isArray(response.body.threads) && response.body.threads.length >= 1);
   } finally {
     await connection.stop();
+  }
+});
+
+// n-4 (final review) — a relative adapter path must resolve against the
+// spawn cwd, not process.cwd(): otherwise the JavaScript normalization is
+// skipped and Windows raises EFTYPE (POSIX: EACCES without the exec bit).
+test('a relative JavaScript adapter resolves against the spawn cwd', {timeout: 15000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-cwd-'));
+  writeFileSync(join(root, 'relative-adapter.mjs'), readFileSync(fakeAdapter, 'utf8'));
+  const connection = makeConnection();
+  try {
+    await connection.start({command: 'relative-adapter.mjs', cwd: root});
+    const response = await connection.sendRequest('threads', {}, 3000);
+    assert.equal(response.success, true);
+    assert.ok(Array.isArray(response.body.threads) && response.body.threads.length >= 1);
+  } finally {
+    await connection.stop();
+    rmSync(root, {recursive: true, force: true});
   }
 });
 
