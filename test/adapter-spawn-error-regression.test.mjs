@@ -38,6 +38,11 @@ test('a non-executable file fails with an executable-format hint (EFTYPE/ENOEXEC
   const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-error-'));
   const notExe = join(root, 'not-an-executable.txt');
   writeFileSync(notExe, 'plain text, never a DAP adapter');
+  // POSIX checks permissions before the executable format: without the exec
+  // bit the spawn fails with EACCES (a permissions hint) and never reaches
+  // ENOEXEC. Setting the bit on POSIX makes the failure the format error this
+  // test targets; Windows raises EFTYPE regardless of the bit.
+  if (process.platform !== 'win32') chmodSync(notExe, 0o755);
   const connection = makeConnection();
   try {
     await assert.rejects(

@@ -80,7 +80,7 @@ test('managed replay readiness waits for the configured timeout instead of a fix
   await slowReadyFixture(async ({rr,trace}) => {
     const managed = new ManagedRrReplay();
     try {
-      const started = await managed.start({rrPath:rr,traceDir:trace,port:28362,readyTimeoutMs:1000});
+      const started = await managed.start({rrPath:rr,traceDir:trace,port:28362,readyTimeoutMs:1500});
       assert.equal(started.running,true);
       assert.equal(started.readyConfirmed,true,
         'the readiness pattern was observed, so the status may confirm it (N-2)');

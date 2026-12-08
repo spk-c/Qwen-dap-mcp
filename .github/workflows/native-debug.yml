@@ -62,6 +62,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdb rr g++
+          # Ubuntu 24.04 ships kernel.perf_event_paranoid=4; rr needs
+          # unprivileged perf_event_open to record (fails fast otherwise).
+          sudo sysctl kernel.perf_event_paranoid=1
           rr --version
       - name: Build C++ fixture with symbols
         run: |

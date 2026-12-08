@@ -59,7 +59,8 @@ function recordFixture(recordArgs) {
 
 async function withReplay(recordArgs, verify) {
     const { traceDir, recorded } = recordFixture(recordArgs);
-    assert.ok(existsSync(traceDir) && readdirSync(traceDir).length > 0, 'rr must produce a non-empty trace directory');
+    assert.ok(recorded.success && existsSync(traceDir) && readdirSync(traceDir).length > 0,
+        `rr record must succeed and produce a non-empty trace directory (exit ${String(recorded.exitStatus)}, signal ${String(recorded.signal)}): ${(recorded.stderr || recorded.stdout || 'no output').slice(-400)}`);
     const port = await availablePort();
     const replay = new ManagedRrReplay();
     const session = new GuardedDapSession({
