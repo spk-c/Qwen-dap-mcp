@@ -235,3 +235,21 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** `instruction-pointer-unparsed` ist ein neuer Befundtyp — Clients, die die Kind-Liste hart parsen, sollten unbekannte Typen tolerieren; keine Breaking-Änderung an bestehenden Feldern.
 
 ---
+
+### P1.05 — F-21/F-22 Logging
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `redactLogText` erfasste nur Bearer und eine feste Key-Liste — JWT-Triple (`eyJ…`), URL-Userinfo (`https://user:pass@host/`), `session`-/`jwt`-Schlüssel und Inline-Formen wie `session=…` leakten; `normalizeLogLevel` normalisierte ungültige `QWEN_DAP_LOG_LEVEL`-Werte still auf `info` ohne Diagnostik.
+- **Fix:**
+  - `redactLogText`: JWT-Regex (`eyJ….eyJ….…` → `[REDACTED]`), URL-Userinfo-Regex (`//user:pass@` → `//***@`), Key-Liste um `session` und `jwt` erweitert (auch Inline-`key=value`-Formen).
+  - `isSensitiveLogKey`: `session` und `jwt` ergänzt — auch kompakt normalisierte Keys wie `sessionId` werden damit fail-closed redacted.
+  - `normalizeLogLevel` gibt jetzt `LogLevel | undefined` zurück; `createLogger` emittiert bei ungültigem konfiguriertem Wert genau eine Warnung (`Unrecognized log level; falling back to info`, mit `provided`/`fallback`-Feldern) über denselben Sink und fällt sicher auf `info` zurück; ein werrender Sink bricht die Konstruktion nicht ab. stdout bleibt MCP-only (Default-Sink stderr).
+- **Betroffene Dateien:** `src/logger.ts` (+ generierte Spiegel), `test/logger-security.test.mjs` (+4 Tests)
+- **Commit:** `854d19e` `fix(logger): redact JWTs, URL userinfo and session keys; warn on invalid log level`
+- **Testkommando/Ergebnis:** `node --test test/logger-security.test.mjs` → 5/5 pass (vorher 4 rot); `npm run check` → **259 Tests, 253 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** JWT in Feldern/Meldungen, URL-Userinfo (auch in Error-Causes), `session`/`sessionId`-/`jwt`-Keys, Inline-`session=…`, Fehler-Cause-Kette, ungültiger Options-Level, ungültige Env-Variable, gültige Level bleiben stumm
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Key-Substrat-Matching (`session`, `jwt`) ist bewusst fail-closed und kann harmlose Keys (z. B. `jwtHeader`) mitredacten; kein Leak-Risiko, nur Konsistenz.
+
+---
