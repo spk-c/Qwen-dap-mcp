@@ -59,6 +59,9 @@ export type RrRecordingOptions = {
     timeoutMs?: number;
     args?: string[];
     env?: NodeJS.ProcessEnv;
+    // rr record flags inserted before the target program, e.g. ['-F'] to
+    // force past arch-bug checkpoints on imperfectly configured hosts.
+    rrArgs?: string[];
 };
 export function discoverRr(options: RrDiscoveryOptions = {}) {
     if (process.platform !== 'linux') {
@@ -124,6 +127,7 @@ export function recordWithRr(options: RrRecordingOptions) {
     }
     const args = [
         'record',
+        ...(options.rrArgs ?? []),
         ...(traceDir ? ['-o', traceDir] : []),
         program,
         ...(options.args ?? []),

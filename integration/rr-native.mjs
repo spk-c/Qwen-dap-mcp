@@ -23,6 +23,30 @@ const line = readFileSync(source, 'utf8').split(/\r?\n/).findIndex((s) => s.incl
 
 let rrAvailable = true;
 let rrSkipReason = 'rr record/replay is supported only on Linux hosts with an installed rr executable.';
+let pmuAvailable = true;
+let pmuSkipReason = 'The hardware PMU probe only runs on the Linux test host.';
+
+// x86 registers its hardware PMU as the 'cpu' event source; ARM and other
+// hosts expose names like armv8_pmuv3_0. Any such device means PERF_TYPE_RAW
+// resolves for perf_event_open, which is what rr record needs. Hosted runners
+// sometimes expose only the software and msr sources, so record/replay skips
+// with the concrete host state instead of failing opaquely.
+function detectHardwarePmu() {
+    const devicesDir = '/sys/bus/event_source/devices';
+    let names;
+    try {
+        names = readdirSync(devicesDir);
+    }
+    catch (error) {
+        return { available: false, detail: `${devicesDir} is not readable (${error instanceof Error ? error.message : String(error)})` };
+    }
+    const hardware = names.filter((name) => name === 'cpu' || /pmu/i.test(name));
+    if (hardware.length === 0) {
+        return { available: false, detail: `no hardware PMU device under ${devicesDir} (found: ${names.join(', ') || 'nothing'})` };
+    }
+    return { available: true, detail: `hardware PMU devices: ${hardware.join(', ')}` };
+}
+
 if (active) {
     assert.ok(debuggerPath && existsSync(debuggerPath), 'NATIVE_DAP_PATH must be the real gdb executable');
     assert.ok(program && existsSync(program), 'NATIVE_DAP_BINARY must be a compiled fixture');
@@ -34,6 +58,19 @@ if (active) {
         rrAvailable = false;
         rrSkipReason = error instanceof Error ? error.message : String(error);
     }
+    const pmu = detectHardwarePmu();
+    pmuAvailable = pmu.available;
+    pmuSkipReason = pmu.detail;
+}
+
+function rrTestSkip() {
+    if (!active)
+        return 'RUN_RR_TESTS is not set';
+    if (!rrAvailable)
+        return rrSkipReason;
+    if (!pmuAvailable)
+        return `Hardware PMU unavailable: ${pmuSkipReason}`;
+    return false;
 }
 
 async function availablePort() {
@@ -52,6 +89,10 @@ function recordFixture(recordArgs) {
         args: recordArgs,
         traceDir,
         timeoutMs: 120_000,
+        // -F forces past the arch-bug checkpoints (Xen PMI, freeze_on_smi,
+        // Zen SpecLockMap) that would otherwise hard-stop recording on
+        // imperfectly configured hosts.
+        rrArgs: ['-F'],
         ...(rrPath ? { rrPath } : {}),
     });
     return { traceDir, recorded };
@@ -109,7 +150,7 @@ async function withReplay(recordArgs, verify) {
     }
 }
 
-test('rr record/replay: breakpoint, stack, locals and clean exit under real rr', { skip: !active || !rrAvailable, timeout: 150_000 }, async () => {
+test('rr record/replay: breakpoint, stack, locals and clean exit under real rr', { skip: rrTestSkip(), timeout: 150_000 }, async () => {
     await withReplay([], async (session, threadId) => {
         assert.ok(Number.isInteger(threadId), 'Stopped thread must have ID');
         const frames = await session.stackTrace(threadId);
@@ -128,7 +169,7 @@ test('rr record/replay: breakpoint, stack, locals and clean exit under real rr',
     });
 });
 
-test('rr record/replay: recorded crash replays to a fresh signal/exception stop', { skip: !active || !rrAvailable, timeout: 150_000 }, async () => {
+test('rr record/replay: recorded crash replays to a fresh signal/exception stop', { skip: rrTestSkip(), timeout: 150_000 }, async () => {
     await withReplay(['crash'], async (session, threadId) => {
         const stop = session.connection.waitForEvent('stopped', 30_000);
         void stop.catch(() => undefined);

@@ -62,10 +62,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdb rr g++
-          # Ubuntu 24.04 ships kernel.perf_event_paranoid=4; rr needs
-          # unprivileged perf_event_open to record (fails fast otherwise).
-          sudo sysctl kernel.perf_event_paranoid=1
+          # Mirror rr's own CI environment (github-actions-test.sh): level 0
+          # perf_event_paranoid for unprivileged recording, relaxed Yama and
+          # AppArmor user-namespace restrictions for the replay path.
+          sudo sysctl kernel.perf_event_paranoid=0
+          sudo sysctl kernel.yama.ptrace_scope=0
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sysctl kernel.perf_event_paranoid kernel.yama.ptrace_scope || true
           rr --version
+      - name: Show perf PMU environment
+        run: |
+          uname -a
+          ls -la /sys/bus/event_source/devices/ || true
+          dmesg | grep -iE 'performance events|pmu|perf' | head -n 30 || true
+          lscpu | head -n 25 || true
       - name: Build C++ fixture with symbols
         run: |
           mkdir -p integration/bin

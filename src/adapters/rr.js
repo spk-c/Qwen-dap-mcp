@@ -113,6 +113,7 @@ export function recordWithRr(options) {
     }
     const args = [
         'record',
+        ...(options.rrArgs ?? []),
         ...(traceDir ? ['-o', traceDir] : []),
         program,
         ...(options.args ?? []),
