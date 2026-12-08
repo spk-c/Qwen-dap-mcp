@@ -987,3 +987,29 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** MCP-Aufrufzahl ist in `src/` nicht als eigener Zähler verankert (grep: kein `callCount`/`toolCallCount`); die Kriteriumsprüfung erfolgt induktively über die Tool-Registrierungs- und Workflow-Tests. Modell-Token-Budget bleibt ein JSON-Byte-Proxy, solange kein Tokenizer im Repo lebt.
 
 ---
+
+### P3.12 — Transport-Benchmark und Profiling
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** `benchmark/dap-transport.mjs` erweitern: Warmup, mindestens 5 Wiederholungen, definierte Lasten/Framegrößen, p50/p95/p99, Throughput, CPU/RSS, Timeout-/Fehlerquote. Baseline-SHA vs RC auf gleichem Host/Node; isolierte Worktrees. Vorschlagsziel: keine >10 % stabile Verschlechterung bei repräsentativer Last ohne Begründung; Gewinne nur gemessen behaupten.
+- **Änderungen (`benchmark/dap-transport.mjs` neu, abwärtskompatibel):**
+  - Drei definierte Lasten: small 256 B, medium 1024 B (bisherige repräsentative Last), large 16 KiB Payload pro DAP-Output-Frame.
+  - Warmup (100 verworfene Frames pro Last, JIT/Buffer anbahnend) + erzwungene Mindest-Wiederholungen (`repeats = max(5, …)`, Standard 5); pro Wiederholung frische `DapConnection`, 1000 Frames.
+  - Metriken pro Wiederholung: p50/p95/p99 (ms, 4 Nachkommastellen), frames/s, Payload-MB/s, CPU-ms total/per Frame (`process.cpuUsage`), RSS-Delta + Peak, Fehlerquote (try/catch pro Frame), Timeout-Quote (Frames über 1-ms-Latenzbudget); Aggregat = Median über die 5 Wiederholungen + alle Einzelwerte (maschinenlesbar).
+  - CLI: `[iterations] [--repeats N] [--warmup N] [--out report.json] [--baseline report.json] [--fail-on-regression]`; Positionsargument wie bisher (npm-Script unverändert); `git_sha` + Node + Plattform im Report für SHA-Rückverfolgung.
+  - `--baseline` vergleicht Median-metriken (p50/p95/p99/frames_per_second/cpu_ms_per_frame) und markiert Verslechterungen >10 % (bzw. Throughput <90 %) als `regressions`; `--fail-on-regression` setzt Exit 1 bei Regressions.
+- **Messdurchlauf (gleicher Host win32, Node v26.12.1, 1000 Iterationen × 5 Wiederholungen):**
+  - Baseline `c6e4cd5` (main) in isoliertem Worktree `C:\coding\qwen-dap-mcp-baseline-c6e4cd5` (identisches Messskript kopiert — gleiche Methodik, unterschiedlicher Code-Stand), danach Worktree entfernt.
+  - RC `942e188` (Branch-HEAD; gemessener Code = `src/dap/connection.js` und weitere `src/`-Module identisch zum Commit, da der Benchmark-Commit nur `benchmark/`+Doku betrifft).
+  - Ergebnisse (Mediane): small p50 0.0021 / p95 0.0027 / p99 0.0043 ms, 431 k Frames/s (105 MB/s); medium p50 0.0022 / p95 0.0033 / p99 0.0049 ms, 368 k Frames/s (359 MB/s); large p50 0.0106 / p95 0.0183 / p99 0.0407 ms, 70.9 k Frames/s (1108 MB/s). Fehlerquote und Timeout-Quote 0 in allen 15 Wiederholungen.
+  - Vergleich RC/Baseline: `regressions: []` (Exit 0 bei `--fail-on-regression`). Ratios p95: small 0.9643, medium 0.8684, large 0.9196; p99: 0.8958/0.7313/0.8124; Throughput: 1.091/1.0637/1.0631. CPU pro Frame identisch (small/medium unter `process.cpuUsage`-Auflösung, large 0.016 ms in beiden). RSS-Delta large ~16 MB mit Peak bis ~152 MB (GC-Rauschen), small/medium <1 MB.
+  - Claim-Disziplin: nur die gemessenen Mediane werden behauptet; Mikrosekunden-Latenzen liegen nahe der `performance.now()`-Auflösung, die p99-Gewinne (0.73–0.81) die Rauschwelle deutlich überschreiten, die p50-Deltas sind im Rauschen.
+- **Messdaten (committet, maschinenlesbar):** `benchmark/results/transport-baseline-c6e4cd5.json`, `benchmark/results/transport-rc-942e188.json` (beide 1000×5, inkl. Einzelwerte und Vergleichsabschnitt).
+- **Betroffene Dateien:** `benchmark/dap-transport.mjs` (rewrite), neu `benchmark/results/transport-baseline-c6e4cd5.json`, neu `benchmark/results/transport-rc-942e188.json`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`bench(transport): add warmup, repeats, p99, cpu/rss and baseline comparison`)
+- **Testkommando/Ergebnis:** `node benchmark/dap-transport.mjs 1000 --baseline … --fail-on-regression` → Exit 0, `regressions: []`; `npm run check` → **397 Tests, 387 pass, 0 fail, 10 skip**, Exit 0 (frischer Gate-Lauf unter P3.11, Benchmark-Änderung ist kein Test-/Src-Pfad und beeinflusst die Gates nicht; `check:package` bestätigt 52 Module).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1 (beide Läufe identischer Host/Node)
+- **Offene Risiken:** CPU-Messung unterhalb der 1-ms-Auflösung von `process.cpuUsage` bei kleinen Lasten (Wert 0) — nur als „unter Auflösung" dokumentiert, nicht als 0-Cost-Claim. RSS-Spitzen beim large-Load sind GC-getrieben und streuen zwischen Wiederholungen (6.9–29.2 MB Delta); Median 16.27 MB. CI-seitiger Benchmark-Lauf (andere Hosts) steht aus — Vergleich bleibt hostlokal gültig.
+
+---
