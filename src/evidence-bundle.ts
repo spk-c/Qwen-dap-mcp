@@ -25,10 +25,32 @@ type EvidenceExportOptions = {
     format?: 'json' | 'markdown' | 'sarif';
 };
 const MAX_EVIDENCE_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_EVIDENCE_JSON_DEPTH = 128;
+const MAX_EVIDENCE_HYPOTHESES = 100;
 function jsonSize(value: unknown): number {
     return Buffer.byteLength(JSON.stringify(value) as string, 'utf8');
 }
+function assertBoundedJsonDepth(value: unknown): void {
+    const visit = (node: unknown, depth: number, path: Set<object>): void => {
+        if (depth > MAX_EVIDENCE_JSON_DEPTH) {
+            throw new DapError('Evidence JSON nesting exceeds ' + String(MAX_EVIDENCE_JSON_DEPTH) + ' levels.');
+        }
+        if (node === null || typeof node !== 'object') {
+            return;
+        }
+        if (path.has(node)) {
+            throw new DapError('Evidence JSON contains a circular reference.');
+        }
+        path.add(node);
+        for (const child of Object.values(node as Record<string, unknown>)) {
+            visit(child, depth + 1, path);
+        }
+        path.delete(node);
+    };
+    visit(value, 1, new Set<object>());
+}
 function assertBounded(value: unknown): void {
+    assertBoundedJsonDepth(value);
     const size = jsonSize(value);
     if (size > MAX_EVIDENCE_FILE_BYTES) {
         throw new DapError('Evidence bundle is ' + size + ' bytes; maximum is ' + MAX_EVIDENCE_FILE_BYTES + ' bytes.');
@@ -182,6 +204,12 @@ export function importEvidenceBundle(pathInput: string) {
 
     // Open the file once, without following a final symlink on platforms that
     // support O_NOFOLLOW. fstat confirms we did not race the initial path check.
+    // Windows limitation (F-26): O_NOFOLLOW is undefined there, so a symlink
+    // swapped in after the lstat check would be followed. The fstat ino/dev
+    // comparison then rejects a different target file; a symlink to the same
+    // file is harmless. Junctions/reparse points at the final component are
+    // rejected earlier via lstat isSymbolicLink(); symlinked parent directories
+    // remain traversable by design (resolveExistingFile validates the resolved path).
     const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     let content;
     let bytes;
@@ -216,6 +244,11 @@ export function importEvidenceBundle(pathInput: string) {
     }
     if (evidence === null || typeof evidence !== 'object' || Array.isArray(evidence))
         throw new DapError('Evidence import requires a structured JSON object.');
+    assertBoundedJsonDepth(evidence);
+    const importedHypotheses = (evidence as EvidenceRecord).hypotheses;
+    if (Array.isArray(importedHypotheses) && importedHypotheses.length > MAX_EVIDENCE_HYPOTHESES) {
+        throw new DapError('Evidence import accepts at most ' + String(MAX_EVIDENCE_HYPOTHESES) + ' hypotheses; found ' + String(importedHypotheses.length) + '.');
+    }
     if (isSarif && (evidence.version !== '2.1.0' || !Array.isArray(evidence.runs)))
         throw new DapError('SARIF evidence import requires a SARIF 2.1.0 object with runs.');
     return {

@@ -29,6 +29,8 @@ Running any external debugger binary is still privileged: use trusted adapters a
 
 Remote debugging is loopback-only by default, with QWEN_DAP_MCP_REMOTE_DEBUG_HOSTS for explicitly trusted remote hosts.
 
+Evidence bundle export/import validates file identity: the final path component must be a regular file (symlinks, junctions and reparse points are rejected via `lstat`), output is capped at 8 MiB, JSON nesting at 128 levels, and imported bundles at 100 hypotheses. On POSIX, `O_NOFOLLOW` plus an `fstat` ino/dev comparison closes the check-and-open race. Windows has no `O_NOFOLLOW`, so the `fstat` identity comparison is the remaining mitigation: a symlink swapped in after validation that points at a different file is still rejected, while one pointing at the same file is harmless.
+
 The maintained fork is configured to publish the `@slp-dev1/qwen-dap-mcp` npm package using OIDC Trusted Publishing. Only published npm versions include released fork changes; unreleased changes remain on GitHub. See [publishing](publishing.md).
 
 ## Guided setup and debugging
