@@ -1114,3 +1114,21 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der Linux-Coverage-Claim bleibt bis zum ersten CI-Lauf mit den neuen Schwellen offen (docs/README verweist darauf). QWEN.md ist internes Arbeitsjournal (Deutsch zulässig); alle neuen öffentlichen Absätze sind Englisch.
 
 ---
+
+### P4.01 — CI härten und vollständig prüfen
+
+- **Status:** abgeschlossen (2026-12-08) — CI-Konfiguration vollständig geprüft, eine Lücke geschlossen.
+- **Auftrag (roadmap.md):** ci.yml und alle vorhandenen Workflows lesen; Ubuntu/Windows × Node 20/22/24, Coverage, native, remote, postmortem, minidump, macOS, client-cli, CodeQL abdecken. Pinning, least privilege, timeouts, saubere Artefakte, keine PR-Secrets. Nur bestehende oder klar begründete neue Jobs. DoD: alle obligatorischen Jobs grün; externe/nicht verfügbare Jobs separat.
+- **Befund (alle 10 Workflows gelesen):**
+  - `ci.yml` — Matrix ubuntu/windows × Node 20/22/24 ✓, `npm run check` + `check:pack` + Build-Sync-Gate (`git diff --exit-code -- dist src`) ✓, Client-Compat-Job ✓, Coverage-Job (ubuntu/Node 22, `test:coverage` mit den neuen Schwellen 70/76/80 + transport/security-Tests) ✓. **Lücke:** keine `timeout-minutes` auf den drei Jobs.
+  - `native-debug.yml` (Linux GDB/LLDB + rr + Windows CodeLLDB), `windows-minidump.yml`, `macos-native.yml`, `remote-debug.yml` (Loopback-GDB-Server), `postmortem.yml` (Ubuntu-GDB/LLDB-Core, Ubuntu-26.04-Current-GDB, Fedora-44-Docker-GDB18), `client-cli.yml` (gepinnte Claude Code 2.1.316 / Codex 0.166.0), `codeql.yml` (wöchentlich + PR), `release.yml` (OIDC, Vier-Datei-Versionsabgleich, Pflicht-Workflow-Gate, SHA256-Manifest, MCP-Registry-Publisher mit SHA256-Prüfung), `authenticated-client-e2e.yml` (manuell, `APPROVE_PAID_MCP_E2E`-Gate, Environment `paid-ai-e2e`) — alle mit Action-Pins (SHA + Versionskommentar), `permissions`-Blöcken, Timeouts und eigenem Artefakt-Handling.
+  - Least Privilege: `contents: read` überall; Ausnahmen begründet — `security-events: write` (CodeQL), `contents/actions/id-token: write` (Release-Tag + OIDC). Secrets ausschließlich im manuellen Paid-Workflow (keine PR-Secrets). Alle Actions per Commit-SHA gepinnt; externe Tools (mcp-publisher v1.8.7) per URL + SHA256 verifiziert.
+- **Änderungen:** `ci.yml` — `timeout-minutes: 20` (test-Job), `15` (client-compatibility), `15` (coverage) ergänzt; keine neuen Jobs.
+- **Betroffene Dateien:** `.github/workflows/ci.yml`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`ci: bound the three CI jobs with explicit timeouts`)
+- **Testkommando/Ergebnis:** `python -c yaml.safe_load` über alle 10 Workflows → „all workflows parse OK"; `npm run check` → 433 Tests / 423 pass / 0 fail / 10 skip, Exit 0 (vor der ci.yml-Änderung; ci.yml ist kein Test-/Src-Pfad). GitHub-Actions-Laufstatus: extern — erst nach Push auf `main`/PR verfügbar (siehe Offene Risiken).
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Der tatsächliche CI-Grün-Run (alle obligatorischen Jobs) ist extern und steht bis zum Push aus; der Coverage-Job validiert den Linux-Claim mit den neuen Schwellen 70/76/80. `fedora-gdb18-core` zieht Fedora-44-Pakete zur Laufzeit (Netzabhängigkeit im CI).
+
+---
