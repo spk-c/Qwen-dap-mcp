@@ -1,0 +1,43 @@
+{
+  "kind": "bridge-side hotspot profiling (fake adapter; bridge cost per call)",
+  "node": "v26.12.1",
+  "platform": "win32",
+  "iterations": 200,
+  "results": [
+    {
+      "path": "threads()",
+      "iterations": 200,
+      "p50_ms": 0.049,
+      "p95_ms": 0.131,
+      "max_ms": 5.664
+    },
+    {
+      "path": "stackTrace(levels=12)",
+      "iterations": 200,
+      "p50_ms": 0.04,
+      "p95_ms": 0.1,
+      "max_ms": 0.238
+    },
+    {
+      "path": "runtimeSnapshot(default)",
+      "iterations": 200,
+      "p50_ms": 0.089,
+      "p95_ms": 0.195,
+      "max_ms": 0.451
+    },
+    {
+      "path": "runtimeSnapshot(includeModules)",
+      "iterations": 200,
+      "p50_ms": 0.085,
+      "p95_ms": 0.132,
+      "max_ms": 0.187
+    },
+    {
+      "path": "assessSymbolHealth(pure, 12 frames x 50 modules)",
+      "iterations": 200,
+      "p50_ms": 0.003,
+      "p95_ms": 0.008,
+      "max_ms": 0.171
+    }
+  ]
+}

@@ -99,6 +99,43 @@ test('autonomous state validates fingerprints, iteration and history boundaries'
  assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:5}]}),/impossible iteration/);
 });
 
+test('F-18: unknown status, ordering and phase/verdict gaps are rejected',()=>{
+ const state=startAutonomousCycle(makeDiagnosis(),2).state;
+ assert.throws(()=>validateAutonomousAgentState({...state,status:'weird'}),/status/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1},{iteration:0}]}),/monotonic/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1,phase:'reproduce',fingerprint:'0123456789abcdef',summary:'x'}]}),/phase/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1,phase:'verification',fingerprint:'0123456789abcdef',summary:'x'}]}),/verdict/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1,phase:'verification',fingerprint:'0123456789abcdef',verdict:'maybe',summary:'x'}]}),/verdict/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1,phase:'diagnosis',fingerprint:'zzz',summary:'x'}]}),/fingerprint/);
+ assert.throws(()=>validateAutonomousAgentState({...state,history:[{iteration:1,phase:'diagnosis',fingerprint:'0123456789abcdef',summary:7}]}),/summary/);
+});
+
+test('F-18: terminal states require a coherent final verification',()=>{
+ const state=startAutonomousCycle(makeDiagnosis(),2).state;
+ const diagnosisEntry={iteration:1,phase:'diagnosis',fingerprint:state.activeFingerprint,summary:'diagnosed'};
+ assert.throws(()=>validateAutonomousAgentState({...state,status:'fixed',history:[diagnosisEntry]}),/final verification/);
+ assert.throws(()=>validateAutonomousAgentState({...state,status:'fixed',history:[{iteration:1,phase:'verification',fingerprint:state.activeFingerprint,verdict:'not-fixed',summary:'reproduced'}]}),/verdict must be 'fixed'/);
+ const budget={...state,status:'budget-exhausted',history:[diagnosisEntry]};
+ assert.throws(()=>validateAutonomousAgentState(budget),/final verification/);
+});
+
+test('F-18: malformed imported baselines are rejected with a baseline error',()=>{
+ const state=startAutonomousCycle(makeDiagnosis(),2).state;
+ assert.throws(()=>validateAutonomousAgentState({...state,rootBaseline:{...state.rootBaseline,projectLine:'ten'}}),/rootBaseline: projectLine/);
+ assert.throws(()=>validateAutonomousAgentState({...state,activeBaseline:{...state.activeBaseline,hypothesisKinds:'x'}}),/activeBaseline: hypothesisKinds/);
+ assert.throws(()=>validateAutonomousAgentState({...state,rootBaseline:null}),/rootBaseline: expected an object/);
+});
+
+test('F-18: every generated cycle state stays valid across the full lifecycle',()=>{
+ const d=makeDiagnosis();
+ const start=startAutonomousCycle(d,3);
+ assert.doesNotThrow(()=>validateAutonomousAgentState(start.state));
+ const after=advanceAutonomousCycle(start.state,verdict('not-fixed'),d);
+ assert.doesNotThrow(()=>validateAutonomousAgentState(after.state));
+ const fixed=advanceAutonomousCycle(after.state,verdict('fixed'),undefined);
+ assert.doesNotThrow(()=>validateAutonomousAgentState(fixed.state));
+});
+
 test('cycle startup bounds iteration budget and builds a source-first fix pipeline',()=>{
  const start=startAutonomousCycle(makeDiagnosis(),999);
  assert.equal(start.state.maxIterations,10);

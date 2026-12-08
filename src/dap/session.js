@@ -1,10 +1,15 @@
 import { DapConnection } from './connection.js';
 import { DapError, DapRequestError, DapTimeoutError } from './errors.js';
+import { currentDapOperationContext } from './operation-context.js';
 import { assessSymbolHealth } from './symbol-health.js';
 const MAX_READ_MEMORY_BYTES = 1024 * 1024;
 const MAX_DISASSEMBLY_INSTRUCTIONS = 10_000;
 const MAX_STACK_TRACE_LEVELS = 200;
 const MAX_RELATIVE_DAP_OFFSET = 2_147_483_647;
+// Mirrors the 1000..120000 bound shared by every requestTimeoutMs tool schema,
+// so direct DapSession.start() callers cannot bypass the validated contract.
+const REQUEST_TIMEOUT_MS_MIN = 1_000;
+const REQUEST_TIMEOUT_MS_MAX = 120_000;
 function assertSafeIntegerInRange(name, value, min, max) {
     if (!Number.isSafeInteger(value) || value < min || value > max) {
         throw new DapError(`${name} must be a safe integer between ${min} and ${max}; received ${String(value)}`);
@@ -51,10 +56,16 @@ export class DapSession {
     stateUncertain = false;
     activeRequest;
     adapterId;
+    // Assigned by DapSessionRegistry so status output proves which session a
+    // routed call actually reached. Standalone sessions stay undefined.
+    sessionId;
     capabilities;
     dataBreakpoints = [];
     requestTimeoutMs = 15_000;
     async start(options) {
+        if (options.requestTimeoutMs !== undefined) {
+            assertSafeIntegerInRange('requestTimeoutMs', options.requestTimeoutMs, REQUEST_TIMEOUT_MS_MIN, REQUEST_TIMEOUT_MS_MAX);
+        }
         await this.reset();
         this.requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
         await this.connection.start({
@@ -413,6 +424,7 @@ export class DapSession {
     }
     snapshot() {
         return {
+            ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
             adapterRunning: this.connection.isRunning,
             ...(this.connection.pid === undefined ? {} : { adapterPid: this.connection.pid }),
             initialized: this.initialized,
@@ -543,6 +555,12 @@ export class DapSession {
         }
     }
     createThreadStopWait(threadId, timeoutMs) {
+        // Bind the wait to the ambient operation context so a caller with a
+        // deadline cannot keep waiting past it (same clamp/abort pattern as
+        // DapConnection.sendRequest and waitForEvent).
+        const operation = currentDapOperationContext();
+        operation?.throwIfAborted();
+        const effectiveTimeoutMs = operation?.remainingMs(timeoutMs) ?? timeoutMs;
         let active = true;
         let timer;
         let rejectPromise;
@@ -551,6 +569,8 @@ export class DapSession {
             this.connection.off('event:stopped', onStopped);
             this.connection.off('adapterExit', onAdapterExit);
             this.connection.off('adapterError', onAdapterError);
+            if (operation)
+                operation.signal.removeEventListener('abort', onAbort);
         };
         const finish = (event, error) => {
             if (!active)
@@ -571,13 +591,15 @@ export class DapSession {
         };
         const onAdapterExit = () => finish(undefined, new DapError("DAP adapter exited while waiting for event 'stopped'"));
         const onAdapterError = (error) => finish(undefined, error instanceof Error ? error : new DapError("DAP adapter failed while waiting for event 'stopped'"));
+        const onAbort = () => finish(undefined, new DapError(`DAP thread stop wait for thread ${String(threadId)} cancelled by ${operation?.label ?? 'operation'}`));
         const promise = new Promise((resolve, reject) => {
             resolvePromise = resolve;
             rejectPromise = reject;
-            timer = setTimeout(() => finish(undefined, new DapTimeoutError("DAP event 'stopped'", timeoutMs)), timeoutMs);
+            timer = setTimeout(() => finish(undefined, new DapTimeoutError("DAP event 'stopped'", effectiveTimeoutMs)), effectiveTimeoutMs);
             this.connection.on('event:stopped', onStopped);
             this.connection.on('adapterExit', onAdapterExit);
             this.connection.on('adapterError', onAdapterError);
+            operation?.signal.addEventListener('abort', onAbort, { once: true });
         });
         return {
             promise,

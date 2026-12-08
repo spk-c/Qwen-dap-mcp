@@ -322,8 +322,17 @@ function canonicalJson(value, seen = new Set()) {
         seen.delete(value);
     }
 }
+const PRIVACY_DIGEST_CACHE_LIMIT = 4096;
+const privacyDigestCache = new Map();
 function privacyDigest(value) {
-    return createHmac('sha256', REDACTION_HMAC_KEY).update(value, 'utf8').digest('hex');
+    const cached = privacyDigestCache.get(value);
+    if (cached !== undefined)
+        return cached;
+    const digest = createHmac('sha256', REDACTION_HMAC_KEY).update(value, 'utf8').digest('hex');
+    if (privacyDigestCache.size >= PRIVACY_DIGEST_CACHE_LIMIT)
+        privacyDigestCache.clear();
+    privacyDigestCache.set(value, digest);
+    return digest;
 }
 function redactedValue(value) {
     return {
@@ -333,7 +342,9 @@ function redactedValue(value) {
     };
 }
 function redactedArgText(value) {
-    return `<redacted:sha256:${privacyDigest(value)}>`;
+    // Same canonical material as redactedValue so one secret maps to one digest
+    // across the CLI-argument and structured-value surfaces.
+    return `<redacted:sha256:${privacyDigest(canonicalJson(value))}>`;
 }
 function adapterFlagName(value) {
     return normalizedArgumentKey(value.replace(/^--?/, '').split('=', 1)[0] ?? '');
@@ -392,9 +403,18 @@ function sanitizeEnvironmentContainer(value) {
     }
     return redactedValue(value);
 }
+function isSensitiveArgumentKey(normalizedKey) {
+    // Substring matching is deliberate (F-31): plural/derived credential keys
+    // such as "passwords", "tokens", "apiKeys" or "credentials" must fail closed.
+    for (const word of SENSITIVE_ARGUMENT_KEYS) {
+        if (normalizedKey.includes(word))
+            return true;
+    }
+    return false;
+}
 function sanitizeValue(value, keyHint) {
     const normalizedKey = keyHint === undefined ? undefined : normalizedArgumentKey(keyHint);
-    if (normalizedKey && SENSITIVE_ARGUMENT_KEYS.has(normalizedKey))
+    if (normalizedKey && isSensitiveArgumentKey(normalizedKey))
         return redactedValue(value);
     if (normalizedKey && ENVIRONMENT_ARGUMENT_KEYS.has(normalizedKey))
         return sanitizeEnvironmentContainer(value);
@@ -405,7 +425,7 @@ function sanitizeValue(value, keyHint) {
         return sanitizeAdapterArgsForHolGuard(value);
     }
     if (Array.isArray(value))
-        return value.map((item) => sanitizeValue(item));
+        return value.map((item) => sanitizeValue(item, keyHint));
     if (!value || typeof value !== 'object')
         return value;
     const record = value;

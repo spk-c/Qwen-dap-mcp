@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import type { McpServer } from '@modelcontextprotocol/server';
-import type { DapSessionRegistry } from '../dap/session-registry.js';
+import { SESSION_ID_PATTERN, type DapSessionRegistry } from '../dap/session-registry.js';
 import type { RuntimeSnapshotOptions } from '../dap/session.js';
 import { compareRuntimeSnapshots } from '../diagnostics/runtime-diff.js';
 import { DapError } from '../dap/errors.js';
@@ -11,7 +11,7 @@ const sessionIdSchema = z
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    .regex(SESSION_ID_PATTERN)
     .describe('Existing DAP session ID created with debug_sessions.');
 const defaultSnapshotOptions = {
     stackLevels: 20,
@@ -58,6 +58,7 @@ async function captureSessionSnapshot(sessions: DapSessionRegistry, sessionId: s
 }
 export function registerDifferentialTools(server: McpServer, sessions: DapSessionRegistry): void {
     server.registerTool('debug_compare_runs', {
+        title: 'Compare Runtime Evidence',
         description: 'Compare bounded runtime evidence from two existing stopped DAP sessions. Use this for baseline or known-good versus candidate or failing differential debugging after both sessions have reached comparable stops. It compares stack identities, locals, registers, exception state, symbol health, and modules semantically; non-null raw address-only changes are marked unstable rather than causal evidence. Do not use it to launch, resume, or alter either target; prepare both runtime states with the normal lifecycle tools first.',
         inputSchema: z.object({
             baselineSessionId: sessionIdSchema.describe('Session representing the known-good or baseline runtime state.'),
@@ -90,9 +91,17 @@ export function registerDifferentialTools(server: McpServer, sessions: DapSessio
                 includeExceptionInfo: snapshot.includeExceptionInfo ?? true,
             };
             return await runWithDapOperationContext({ label: `compare-runs:${baselineSessionId}:${candidateSessionId}`, timeoutMs }, async (operation) => {
+                // Abort the whole operation as soon as one branch fails so the
+                // pending DAP requests of the other session are cancelled instead
+                // of silently continuing after the tool has returned.
+                const capture = (sessionId: string, role: string) => captureSessionSnapshot(sessions, sessionId, options)
+                    .catch((error: unknown) => {
+                        operation.abort(`differential ${role} snapshot failed for session '${sessionId}': ${error instanceof Error ? error.message : String(error)}`);
+                        throw error;
+                    });
                 const [baseline, candidate] = await Promise.all([
-                    captureSessionSnapshot(sessions, baselineSessionId, options),
-                    captureSessionSnapshot(sessions, candidateSessionId, options),
+                    capture(baselineSessionId, 'baseline'),
+                    capture(candidateSessionId, 'candidate'),
                 ]);
                 operation.throwIfAborted();
                 return structuredResult({

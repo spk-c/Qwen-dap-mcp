@@ -11,9 +11,12 @@ function assertSafeLldbCommandPath(path: string) {
 }
 function quoteLldbPath(path: string) {
     assertSafeLldbCommandPath(path);
-    // Forward slashes work on Windows in LLDB and avoid backslash escaping in
-    // the command interpreter. Quotes are escaped explicitly for unusual paths.
-    return `"${path.replace(/\\/g, '/').replace(/"/g, '\\"')}"`;
+    // One pass escapes every character that is special inside an LLDB
+    // double-quoted string: backslash (escape introducer), quote (string
+    // terminator) and dollar (LLDB treats `$name` as variable substitution,
+    // so an unescaped `$` could expand to something else, for example `$cwd`).
+    // A single pass keeps already escaped characters from being escaped twice.
+    return `"${path.replace(/[\\"]|\$/g, (match) => '\\' + match)}"`;
 }
 export function buildCodeLldbDumpConfiguration(options: CodeLldbDumpOptions) {
     assertSafeLldbCommandPath(options.dumpPath);

@@ -1,10 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
+import {chmodSync, mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {DapError} from '../src/dap/errors.js';
 import {
-  MIN_GDB_DAP_MAJOR, parseGdbVersion, discoverGdbDap,
+  MIN_GDB_DAP_MAJOR, parseGdbVersion, assertGdbDapVersionSupported, discoverGdbDap,
   buildGdbDapLaunchConfiguration, buildGdbDapPidAttachConfiguration,
   resolveGdbDapRemoteEndpoint, buildGdbDapRemoteAttachConfiguration,
   buildGdbDapCoreConfiguration
@@ -35,6 +37,63 @@ test('GDB version parser handles distro/patch versions and rejects unrecognized 
   assert.deepEqual(parseGdbVersion('GNU gdb (GDB) 18.1\nCopyright'),{major:18,minor:1,raw:'GNU gdb (GDB) 18.1'});
   assert.equal(parseGdbVersion('GNU gdb 14').major,14);
   assert.equal(parseGdbVersion('unrelated information'),undefined);
+});
+
+test('F-35: GDB version parser documents minor at the first dot segment and prefers the banner version',()=>{
+  // Audit F-35: minor is captured from the first dot segment; patch segments
+  // (e.g. the trailing ".0" of 14.1.0) are intentionally ignored.
+  assert.deepEqual(parseGdbVersion('GDB 14.1.0'),{major:14,minor:1,raw:'GDB 14.1.0'});
+  assert.deepEqual(parseGdbVersion('GNU gdb (GDB) 14.1'),{major:14,minor:1,raw:'GNU gdb (GDB) 14.1'});
+  const debian=parseGdbVersion('GNU gdb (Debian 14.2.0.5.1-1) 14.2');
+  assert.equal(debian.major,14);
+  assert.equal(debian.minor,2);
+  // Package-name form: the banner version (13.2) must win over the package
+  // prefix (14.1) instead of the old leftmost-digit fallback.
+  const packaged=parseGdbVersion('gdb-14.1-3.fc40 (GNU gdb) 13.2');
+  assert.equal(packaged.major,13);
+  assert.equal(packaged.minor,2);
+  assert.equal(parseGdbVersion('unrelated 14.1 information'),undefined);
+});
+
+test('F-35: GDB discovery gates unsupported versions through the probed version output',()=>{
+  // Pure gate check runs on every platform (no subprocess needed).
+  assert.throws(()=>assertGdbDapVersionSupported({major:10,minor:1}),/too old for the built-in DAP interpreter/);
+  assert.doesNotThrow(()=>assertGdbDapVersionSupported({major:14,minor:2}));
+  // End-to-end discovery gate through a real probe; the .sh fixture cannot be
+  // spawned on Windows (spawnSync shell:false -> EINVAL for .cmd), so Windows
+  // relies on the pure gate above and the Ubuntu CI job for the full path.
+  if(process.platform!=='win32'){
+    const script=resolve(fileURLToPath(new URL('../fixtures/fake-gdb-version.sh',import.meta.url)));
+    chmodSync(script,0o755);
+    const originalVersion=process.env.FAKE_GDB_VERSION;
+    try{
+      process.env.FAKE_GDB_VERSION='10.1';
+      assert.throws(()=>discoverGdbDap({explicitPath:script}),/too old for the built-in DAP interpreter/);
+      process.env.FAKE_GDB_VERSION='14.2';
+      const found=discoverGdbDap({explicitPath:script});
+      assert.equal(found.source,'explicit');
+      assert.equal(found.version.major,14);
+      assert.equal(found.version.minor,2);
+    }finally{
+      if(originalVersion===undefined) delete process.env.FAKE_GDB_VERSION;
+      else process.env.FAKE_GDB_VERSION=originalVersion;
+    }
+  }
+});
+
+test('F-33: lldb-dap and CodeLLDB not-found errors are DapError instances',()=>{
+  let lldbError;
+  try{
+    discoverLldbDap({env:{},allowPathFallback:false,allowToolchainFallback:false,allowXcrunFallback:false});
+  }catch(error){ lldbError=error; }
+  assert.ok(lldbError instanceof DapError,`lldb-dap not-found must be DapError, got ${String(lldbError)}`);
+  assert.match(lldbError.message,/lldb-dap was not found/);
+  let codelldbError;
+  try{
+    discoverCodeLldb({env:{},extensionRoots:[],allowPathFallback:false});
+  }catch(error){ codelldbError=error; }
+  assert.ok(codelldbError instanceof DapError,`CodeLLDB not-found must be DapError, got ${String(codelldbError)}`);
+  assert.match(codelldbError.message,/CodeLLDB was not found/);
 });
 
 test('GDB program launch uses canonical file path, safe defaults and optional environment',()=>{
@@ -176,6 +235,21 @@ test('CodeLLDB extension discovery chooses newest compatible version and refuses
   });
 });
 
+test('CodeLLDB discovery reports an existing but empty extension root in searched paths',()=>{
+  // P3.04: the not-found error must list every inspected root, not only the
+  // missing ones — an existing root without a compatible adapter is still
+  // evidence the user needs to see.
+  fixture(({root})=>{
+    const emptyRoot=join(root,'empty-extensions');
+    mkdirSync(emptyRoot);
+    let error;
+    try{ discoverCodeLldb({env:{},extensionRoots:[emptyRoot],allowPathFallback:false}); }
+    catch(captured){ error=captured; }
+    assert.ok(error instanceof DapError,`not-found must be DapError, got ${String(error)}`);
+    assert.ok(error.message.includes(resolve(emptyRoot)),`searched must list the inspected root: ${error.message}`);
+  });
+});
+
 test('CodeLLDB discovery respects explicit path and environment override',()=>{
   fixture(({program})=>{
     assert.equal(discoverCodeLldb({explicitPath:program}).source,'explicit');
@@ -197,6 +271,46 @@ test('CodeLLDB dump builder escapes spaces and keeps attach strictly postmortem'
     assert.ok(config.targetCreateCommands[0].includes('test program.exe'));
     assert.deepEqual(config.sourceMap,{'/source':'/newsrc'});
   });
+});
+
+test('CodeLLDB dump builder escapes dollar signs so LLDB never expands path variables',()=>{
+  fixture(({root})=>{
+    const dollarDump=join(root,'crash$dollar.dmp');
+    writeFileSync(dollarDump,'fake dump');
+    const config=buildCodeLldbDumpConfiguration({dumpPath:dollarDump});
+    const command=config.targetCreateCommands[0];
+    assert.ok(command.includes('\\$dollar.dmp'),command);
+    const dollars=(command.match(/\$/g)??[]).length;
+    const escaped=(command.match(/\\\$/g)??[]).length;
+    assert.ok(dollars>0,'the fixture path must contain a dollar sign');
+    assert.equal(dollars,escaped,`every dollar sign must be escaped: ${command}`);
+    assert.ok(config.targetCreateCommands[0].startsWith('target create -c "'));
+  });
+});
+
+test('CodeLLDB dump builder escapes backslashes so Windows-style paths stay literal',()=>{
+  const root=mkdtempSync(join(tmpdir(),'qwen-dap-backslash-'));
+  try {
+    // Backslashes are valid in file names on every supported OS; the resolved
+    // path must reach the LLDB command as escaped \\ pairs (CodeQL js/incomplete-sanitization fix).
+    const dir=join(root,'crash\\folder');
+    mkdirSync(dir,{recursive:true});
+    const dump=join(dir,'dump.dmp');
+    writeFileSync(dump,'fake dump');
+    const config=buildCodeLldbDumpConfiguration({dumpPath:dump});
+    const command=config.targetCreateCommands[0];
+    assert.ok(command.startsWith('target create -c "'),command);
+    assert.ok(command.endsWith('"'),command);
+    const rawBackslashes=(dump.match(/\\/g)??[]).length;
+    assert.ok(rawBackslashes>0,'fixture path must contain backslashes');
+    const escapedPairs=(command.match(/\\\\/g)??[]).length;
+    assert.equal(escapedPairs,rawBackslashes,`every backslash must be escaped: ${command}`);
+    // No unescaped lone backslash may remain: after removing escaped pairs and
+    // the wrapping quotes, every backslash character is gone.
+    const body=command.slice('target create -c "'.length,-1);
+    const stripped=body.replace(/\\\\/g,'');
+    assert.ok(!stripped.includes('\\'),`no lone backslash may remain: ${command}`);
+  } finally { rmSync(root,{recursive:true,force:true}); }
 });
 
 test('CodeLLDB dump builder rejects command-breaking newlines before resolving paths',()=>{

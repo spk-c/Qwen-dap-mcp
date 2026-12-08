@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, linkSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isInspectOnlyPostmortemAttach, createDapRequestPolicy } from '../src/dap/request-policy.js';
+import { buildCodeLldbDumpConfiguration } from '../src/adapters/codelldb-dump.js';
 import { exportEvidenceBundle, importEvidenceBundle } from '../src/evidence-bundle.js';
 import { DapConnection } from '../src/dap/connection.js';
 
@@ -29,6 +30,34 @@ test('inspect-only accepts only narrow postmortem attach shapes', () => {
   for (const config of bad) assert.equal(isInspectOnlyPostmortemAttach(config), false, JSON.stringify(config));
   for (const command of ['launch','evaluate','writeMemory','continue','setVariable'])
     assert.equal(createDapRequestPolicy('inspect-only')({ command, args: {} }).allow, false);
+});
+test('inspect-only accepts the dollar escapes quoteLldbPath emits (N-4)', () => {
+  const dollarSingle = { type: 'lldb', request: 'attach', name: 'dump', targetCreateCommands: ['target create -c "/tmp/core\\$.dmp"'], processCreateCommands: [] };
+  const dollarPair = { type: 'lldb', request: 'attach', name: 'dump', targetCreateCommands: ['target create -c "/tmp/a\\$b.dmp" "/tmp/c\\$d"'], processCreateCommands: [] };
+  for (const config of [dollarSingle, dollarPair]) {
+    assert.equal(isInspectOnlyPostmortemAttach(config), true, JSON.stringify(config));
+    assert.equal(createDapRequestPolicy('inspect-only')({ command: 'attach', args: config }).allow, true);
+  }
+  // Fail-closed stays intact: unknown escapes and trailing junk are still rejected.
+  const bad = [
+    { ...dollarSingle, targetCreateCommands: ['target create -c "/tmp/a\\b.dmp"'] },
+    { ...dollarSingle, targetCreateCommands: ['target create -c "/tmp/a" extra'] },
+  ];
+  for (const config of bad) assert.equal(isInspectOnlyPostmortemAttach(config), false, JSON.stringify(config));
+});
+test('a generated CodeLLDB dump configuration with $ in the path stays inspect-only (N-4)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qwen-dap-dollar-'));
+  try {
+    const dump = join(dir, 'core$.dmp');
+    writeFileSync(dump, 'dump');
+    const config = buildCodeLldbDumpConfiguration({ dumpPath: dump });
+    assert.ok(config.targetCreateCommands[0].includes('\\$'), 'the generator escapes $ for LLDB variable substitution');
+    assert.equal(isInspectOnlyPostmortemAttach(config), true);
+    assert.equal(createDapRequestPolicy('inspect-only')({ command: 'attach', args: config }).allow, true);
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 test('evidence export atomically creates and replaces only the destination entry', () => {
   const dir = mkdtempSync(join(tmpdir(), 'qwen-dap-test-'));

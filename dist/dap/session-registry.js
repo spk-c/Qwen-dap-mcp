@@ -3,7 +3,7 @@ import { DapError } from './errors.js';
 import { GuardedDapSession } from './guarded-session.js';
 export const DEFAULT_DAP_SESSION_ID = 'default';
 export const DEFAULT_MAX_DAP_SESSIONS = 8;
-const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function isPromiseLike(value) {
     return (value !== null
         && (typeof value === 'object' || typeof value === 'function')
@@ -34,7 +34,9 @@ export class DapSessionRegistry {
         if (!Number.isSafeInteger(this.maxSessions) || this.maxSessions < 1 || this.maxSessions > 64) {
             throw new DapError(`maxSessions must be an integer between 1 and 64; received ${String(this.maxSessions)}`);
         }
-        this.sessions.set(this.defaultSessionId, this.sessionFactory());
+        const defaultSession = this.sessionFactory();
+        defaultSession.sessionId = this.defaultSessionId;
+        this.sessions.set(this.defaultSessionId, defaultSession);
     }
     create(requestedSessionId) {
         if (this.sessions.size >= this.maxSessions) {
@@ -46,6 +48,7 @@ export class DapSessionRegistry {
             throw new DapError(`DAP session '${sessionId}' already exists.`);
         }
         const session = this.sessionFactory();
+        session.sessionId = sessionId;
         this.sessions.set(sessionId, session);
         return { sessionId, session };
     }
@@ -141,13 +144,25 @@ export class DapSessionRegistry {
      */
     async closeAll(terminateDebuggees = false) {
         const entries = [...this.sessions.entries()];
-        await Promise.allSettled(entries.map(async ([sessionId, session]) => {
+        const settled = await Promise.allSettled(entries.map(async ([sessionId, session]) => {
             await session.disconnect(terminateDebuggees);
             if (sessionId !== this.defaultSessionId) {
                 this.sessions.delete(sessionId);
                 this.activeRequestCounts.delete(sessionId);
             }
         }));
+        return entries.map(([sessionId], index) => {
+            const outcome = settled[index];
+            if (outcome.status === 'fulfilled') {
+                return { sessionId, ok: true };
+            }
+            const reason = outcome.reason;
+            return {
+                sessionId,
+                ok: false,
+                error: reason instanceof Error ? reason : new Error(String(reason)),
+            };
+        });
     }
     /**
      * Return a stable object that dynamically delegates every property/method to

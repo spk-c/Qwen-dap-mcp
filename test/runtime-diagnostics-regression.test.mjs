@@ -69,6 +69,17 @@ test('source path changes remain meaningful on case-sensitive POSIX filesystems'
   assert.equal(diff.firstMeaningfulDifference.category,'stack');
 });
 
+test('UNC paths and trailing slashes converge with the shared diagnostic normalizer', () => {
+  const a=sample({stack:[{name:'main',line:12,source:{path:'\\\\Server\\Share\\App.cpp'},moduleId:'app.exe'}],locals:[],registers:[],modules:undefined,exception:undefined});
+  const b=sample({stack:[{name:'main',line:12,source:{path:'//server/share/app.cpp'},moduleId:'app.exe'}],locals:[],registers:[],modules:undefined,exception:undefined});
+  assert.equal(compareRuntimeSnapshots(a,b).stack.status,'same');
+  const c=sample({stack:[{name:'main',line:12,source:{path:'C:/Src/App.cpp/'}},],locals:[],registers:[],modules:[{id:1,name:'app.exe',path:'C:\\Bin\\App.exe\\'}],exception:undefined});
+  const d=sample({stack:[{name:'main',line:12,source:{path:'c:/src/app.cpp'}},],locals:[],registers:[],modules:[{id:1,name:'app.exe',path:'c:/bin/app.exe'}],exception:undefined});
+  const diff=compareRuntimeSnapshots(c,d);
+  assert.equal(diff.stack.status,'same');
+  assert.equal(diff.modules.status,'same');
+});
+
 test('stack growth, shrinkage, and missing module data retain explicit status', () => {
   const f={name:'handler',line:7};
   const a=sample({stack:[f],locals:[],registers:[],modules:undefined,exception:undefined});

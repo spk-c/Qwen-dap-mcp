@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { resolveExistingDirectory, resolveExistingFile } from '../local-path.js';
+import { logger } from '../logger.js';
 
 type ToolProbe = { command?: string; output?: string; error?: string };
 type BinaryIdentity = {
@@ -25,8 +26,20 @@ type SymbolSummaryOptions = {
 
 export function resolveSymbolInspectionTool(name: string, envName: string): string | undefined {
     const configured = process.env[envName]?.trim();
-    if (configured)
-        return resolveExistingFile(configured, `${name} executable`);
+    if (configured) {
+        try {
+            return resolveExistingFile(configured, `${name} executable`);
+        }
+        catch {
+            // A typo'd explicit path should degrade to autodetection instead of
+            // breaking every symbol inspection call.
+            logger.warn('Configured symbol inspection tool is missing; falling back to autodetection', {
+                tool: name,
+                envName,
+                configured,
+            });
+        }
+    }
     return commandOnPath(name);
 }
 function commandOnPath(name: string): string | undefined {

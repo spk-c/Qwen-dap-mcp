@@ -17,7 +17,11 @@ function portableBasename(value) {
     return value.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? value;
 }
 function portableDirname(value) {
-    const result = /^[a-z]:[\\/]/i.test(value) ? path.win32.dirname(value) : path.dirname(value);
+    // Backslash drive and UNC paths need the win32 separator semantics on every
+    // host: POSIX path.dirname would treat `\\server\share\app.exe` as one
+    // filename and lose the share root.
+    const windowsStyle = /^[a-z]:[\\/]/i.test(value) || value.includes('\\');
+    const result = windowsStyle ? path.win32.dirname(value) : path.dirname(value);
     return result === '.' ? undefined : result;
 }
 function sourcePath(frame) {
@@ -154,30 +158,53 @@ function canonicalArmRegister(value) {
     const match = /^w(\d+)$/.exec(name)?.[1];
     return match ? `x${match}` : name;
 }
+function instructionByteLength(instruction) {
+    const bytes = instruction.instructionBytes;
+    if (typeof bytes !== 'string' || bytes.length === 0 || bytes.length % 2 !== 0)
+        return undefined;
+    return bytes.length / 2;
+}
 function currentInstruction(evidence) {
     const instructions = evidence.disassembly ?? [];
+    const first = instructions[0];
     const ip = evidence.frame.instructionPointerReference;
     if (!ip)
-        return instructions[0];
+        return { ...(first ? { instruction: first } : {}), match: 'unverified' };
     const exact = instructions.find((item) => item.address.toLowerCase() === ip.toLowerCase());
     if (exact)
-        return exact;
+        return { instruction: exact, match: 'exact-address' };
     const target = parseAddress(ip, 'lenient');
     if (target === undefined)
-        return instructions[0];
+        return { ...(first ? { instruction: first } : {}), match: 'unverified' };
+    // Only claim a non-exact instruction when its recorded byte span proves it
+    // covers the IP; an unknown span can never prove coverage (F-16).
+    for (const instruction of instructions) {
+        const address = parseAddress(instruction.address, 'lenient');
+        const length = instructionByteLength(instruction);
+        if (address === undefined || length === undefined)
+            continue;
+        if (address <= target && target < address + BigInt(length))
+            return { instruction, match: 'address-span' };
+    }
+    // The IP falls into a disassembly gap: report the nearest instruction and
+    // prefer the one at or before the IP on equal distance, since the held
+    // instruction normally sits at or below the stop address.
     let nearest;
     let distance;
+    let nearestAtOrBeforeIp = false;
     for (const instruction of instructions) {
         const address = parseAddress(instruction.address, 'lenient');
         if (address === undefined)
             continue;
         const delta = address >= target ? address - target : target - address;
-        if (distance === undefined || delta < distance) {
+        const atOrBeforeIp = address <= target;
+        if (distance === undefined || delta < distance || (delta === distance && atOrBeforeIp && !nearestAtOrBeforeIp)) {
             nearest = instruction;
             distance = delta;
+            nearestAtOrBeforeIp = atOrBeforeIp;
         }
     }
-    return nearest;
+    return { ...(nearest ? { instruction: nearest } : {}), match: 'nearest-address' };
 }
 function memoryRegisterRoles(rawInstruction, memoryText, armLike, attMemorySyntax, canonicalize) {
     const regex = armLike ? ARM_REGISTER_RE : X86_REGISTER_RE;
@@ -220,7 +247,7 @@ function memoryRegisterRoles(rawInstruction, memoryText, armLike, attMemorySynta
     return roles;
 }
 export function analyzeInstructionOperands(evidence) {
-    const instruction = currentInstruction(evidence);
+    const { instruction, match } = currentInstruction(evidence);
     const rawInstruction = instruction?.instruction;
     if (!rawInstruction)
         return { frameIndex: evidence.index, referencedRegisters: [], variableBindings: [] };
@@ -287,6 +314,7 @@ export function analyzeInstructionOperands(evidence) {
     return {
         frameIndex: evidence.index,
         instruction,
+        instructionMatch: match,
         ...(mnemonic ? { mnemonic } : {}),
         rawInstruction,
         referencedRegisters: bindings,

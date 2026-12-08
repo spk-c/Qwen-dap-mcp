@@ -3,6 +3,7 @@ import { buildCodeLldbAttachConfiguration, buildCodeLldbLaunchConfiguration, dis
 import { buildGdbDapLaunchConfiguration, buildGdbDapPidAttachConfiguration, discoverGdbDap, } from '../adapters/gdb-dap.js';
 import { buildLldbDapAttachConfiguration, buildLldbDapLaunchConfiguration, discoverLldbDap, } from '../adapters/lldb-dap.js';
 import { DapError } from '../dap/errors.js';
+import { SESSION_ID_PATTERN } from '../dap/session-registry.js';
 import { debugAdoptChildOutputSchema, structuredResult } from './agent-output.js';
 import { LOCAL_TARGET_EXECUTION_ANNOTATIONS } from './tool-annotations.js';
 const CHILD_DEBUG_ENV = 'QWEN_DAP_MCP_CHILD_DEBUG';
@@ -82,7 +83,7 @@ export function registerChildDebugTools(server, parentSession, registry) {
         outputSchema: debugAdoptChildOutputSchema,
         inputSchema: z.object({
             requestIndex: z.number().int().min(0).max(49).default(0).describe('Index into the newest-first captured startDebugging requests; 0 selects the most recent request.'),
-            childSessionId: z.string().min(1).max(64).optional().describe('Optional explicit session ID for the child; omit to generate a bounded session-N ID.'),
+            childSessionId: z.string().min(1).max(64).regex(SESSION_ID_PATTERN).optional().describe('Optional explicit session ID for the child; omit to generate a bounded session-N ID.'),
             adapter: z.enum(['gdb', 'lldb-dap', 'codelldb']).describe('Debugger adapter used for the new child session; the captured adapter type is never trusted automatically.'),
             adapterPath: z.string().min(1).optional().describe('Optional explicit local adapter executable path; omit to use normal hardened discovery.'),
             program: z.string().min(1).optional().describe('Optional explicit child executable override; useful when the reverse request omitted a symbol/program path.'),

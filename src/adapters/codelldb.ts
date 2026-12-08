@@ -88,6 +88,9 @@ function findExtensionAdapter(root: string, searched: string[]) {
             };
         }
     }
+    // The root exists and was inspected but yielded no compatible adapter;
+    // list it so the not-found error reports every directory actually checked.
+    searched.push(root);
     return undefined;
 }
 function findOnPath(command: string): string | undefined {
@@ -138,7 +141,7 @@ export function discoverCodeLldb(options: CodeLldbDiscoveryOptions = {}) {
             return { command: onPath, source: 'path', searched };
         }
     }
-    throw new Error(`CodeLLDB was not found. Install vadimcn.vscode-lldb >= 1.11.0, set CODELLDB_PATH, or pass adapterPath. Extension discovery rejects versions older than 1.11.0. Searched: ${searched.join(', ')}`);
+    throw new DapError(`CodeLLDB was not found. Install vadimcn.vscode-lldb >= 1.11.0, set CODELLDB_PATH, or pass adapterPath. Extension discovery rejects versions older than 1.11.0. Searched: ${searched.join(', ')}`);
 }
 export function buildCodeLldbLaunchConfiguration(options: CodeLldbLaunchOptions) {
     const program = resolveExistingFile(options.program, 'Program executable');

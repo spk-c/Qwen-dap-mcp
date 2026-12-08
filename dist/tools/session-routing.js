@@ -1,9 +1,11 @@
 import * as z from 'zod/v4';
+import { runWithDapOperationContext } from '../dap/operation-context.js';
+import { SESSION_ID_PATTERN } from '../dap/session-registry.js';
 const sessionIdSchema = z
     .string()
     .min(1)
     .max(64)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    .regex(SESSION_ID_PATTERN)
     .describe('Optional DAP session ID. Omit to use the backward-compatible default session.');
 function extendInputSchema(config) {
     const inputSchema = config?.inputSchema;
@@ -18,20 +20,26 @@ function extendInputSchema(config) {
  * Add an optional sessionId to existing debug tool schemas and bind each tool
  * invocation to that session for the lifetime of the async handler.
  *
- * debug_sessions itself is excluded because its sessionId field identifies the
- * session being managed rather than the session that should receive a routed
- * debugger operation. debug_compare_runs is also excluded because it explicitly
- * owns two independent session IDs in one read-only comparison request.
+ * Every debug tool also gets its MCP request lifetime bound to a DAP operation
+ * context, so a client notifications/cancelled aborts pending DAP requests and
+ * event waits instead of letting them run to their request timeout.
+ *
+ * debug_sessions itself is excluded from sessionId routing because its
+ * sessionId field identifies the session being managed rather than the session
+ * that should receive a routed debugger operation. debug_compare_runs is also
+ * excluded because it explicitly owns two independent session IDs in one
+ * read-only comparison request. Both keep their original argument contract.
  */
 export function routeSessionToolRegistrar(registrar, registry) {
     return new Proxy(registrar, {
         get(target, property, receiver) {
             if (property === 'registerTool') {
                 return (name, ...args) => {
-                    if (!name.startsWith('debug_') || name === 'debug_sessions' || name === 'debug_compare_runs') {
+                    if (!name.startsWith('debug_')) {
                         return target.registerTool.call(target, name, ...args);
                     }
-                    const config = extendInputSchema(args[0]);
+                    const sessionRouted = name !== 'debug_sessions' && name !== 'debug_compare_runs';
+                    const config = sessionRouted ? extendInputSchema(args[0]) : args[0];
                     const handler = args[1];
                     if (typeof handler !== 'function') {
                         return target.registerTool.call(target, name, config, ...args.slice(1));
@@ -40,9 +48,23 @@ export function routeSessionToolRegistrar(registrar, registry) {
                         const input = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
                             ? rawArgs
                             : {};
-                        const requestedSessionId = typeof input.sessionId === 'string' ? input.sessionId : undefined;
-                        const { sessionId: _sessionId, ...handlerArgs } = input;
-                        return registry.runWithSession(requestedSessionId, () => handler(handlerArgs, ...handlerRest));
+                        let handlerArgs = input;
+                        let requestedSessionId;
+                        if (sessionRouted) {
+                            requestedSessionId = typeof input.sessionId === 'string' ? input.sessionId : undefined;
+                            const { sessionId: _sessionId, ...rest } = input;
+                            handlerArgs = rest;
+                        }
+                        // Tools without an inputSchema receive only the request
+                        // context, so the context is the first positional argument.
+                        const requestContext = handlerRest.length > 0 ? handlerRest[0] : rawArgs;
+                        const mcpReq = requestContext && typeof requestContext === 'object'
+                            ? requestContext.mcpReq
+                            : undefined;
+                        const signal = mcpReq && typeof mcpReq === 'object' ? mcpReq.signal : undefined;
+                        return runWithDapOperationContext({ label: `mcp:${name}`, ...(signal ? { signal } : {}) }, () => sessionRouted
+                            ? registry.runWithSession(requestedSessionId, () => handler(handlerArgs, ...handlerRest))
+                            : handler(handlerArgs, ...handlerRest));
                     };
                     return target.registerTool.call(target, name, config, routedHandler, ...args.slice(2));
                 };

@@ -1,6 +1,6 @@
 # Qwen DAP MCP documentation
 
-This fork now uses **src/**/*.ts as the authoritative runtime sources** (51 modules). The generated src/**/*.js mirrors preserve existing Node ESM imports, while dist/ contains the compiled runtime and generated declarations. The recovered v0.12.0 source snapshot provides original TypeScript references for 21 modules; the later v0.18.2 npm release did not contain its original .ts files. See [migration status](typescript-migration.md) for the completed strict TypeScript migration.
+This fork now uses **src/**/*.ts as the authoritative runtime sources** (52 modules). The generated src/**/*.js mirrors preserve existing Node ESM imports, while dist/ contains the compiled runtime and generated declarations. The recovered v0.12.0 source snapshot provides original TypeScript references for 21 modules; the later v0.18.2 npm release did not contain its original .ts files. See [migration status](typescript-migration.md) for the completed strict TypeScript migration.
 
 ## Development
 
@@ -28,6 +28,8 @@ QWEN_DAP_MCP_PROFILE=inspect selects inspect-only DAP transport policy. A permit
 Running any external debugger binary is still privileged: use trusted adapters and HOL Guard if you require explicit action approvals. Do not enable QWEN_DAP_MCP_TOOLSET=full for untrusted agents.
 
 Remote debugging is loopback-only by default, with QWEN_DAP_MCP_REMOTE_DEBUG_HOSTS for explicitly trusted remote hosts.
+
+Evidence bundle export/import validates file identity: the final path component must be a regular file (symlinks, junctions and reparse points are rejected via `lstat`), output is capped at 8 MiB, JSON nesting at 128 levels, and imported bundles at 100 hypotheses. On POSIX, `O_NOFOLLOW` plus an `fstat` ino/dev comparison closes the check-and-open race. Windows has no `O_NOFOLLOW`, so the `fstat` identity comparison is the remaining mitigation: a symlink swapped in after validation that points at a different file is still rejected, while one pointing at the same file is harmless.
 
 The maintained fork is configured to publish the `@slp-dev1/qwen-dap-mcp` npm package using OIDC Trusted Publishing. Only published npm versions include released fork changes; unreleased changes remain on GitHub. See [publishing](publishing.md).
 
@@ -63,7 +65,7 @@ The Real CLI MCP registration GitHub Actions workflow installs pinned official C
 
 The test suite now includes deterministic cross-platform fixtures for GDB/LLDB/CodeLLDB configuration and discovery, source/disassembly correlation, crash and hang analysis, ASLR-resistant runtime comparisons, ABI argument mapping, evidence-scored failure hypotheses, stack-integrity checks, and explicit-only lock-owner cycle detection. The fixtures never start arbitrary binaries or attach to external processes; native debugger end-to-end tests remain separate in CI.
 
-Use npm run test:coverage for Node's built-in coverage measurement. Current CI minimums are **51% lines, 59% functions and 75% branches** on the covered test run. These are deliberately below the observed local Windows values (54.03% / 63.09% / 77.24%) to leave modest cross-platform margin; a successful CI run is still required before a coverage claim for Linux. Keep raising the minimums only when genuine runtime paths are exercised, not by adding empty smoke tests or blanket exclusions. A higher long-term coverage target is tracked in Issue #68.
+Use npm run test:coverage for Node's built-in coverage measurement. Current CI minimums are **70% lines, 76% functions and 80% branches** on the covered test run. These are deliberately below the observed local Windows values (86.80% lines / 83.43% branches / 88.36% functions) to leave cross-platform margin; a successful CI run is still required before a coverage claim for Linux. Keep raising the minimums only when genuine runtime paths are exercised, not by adding empty smoke tests or blanket exclusions. The 80%+ lines development target is tracked in Issue #68 and the v0.20.0 roadmap.
 
 ## Coverage and concurrency hardening (November 2026, Issue #68)
 
@@ -71,7 +73,15 @@ A new set of regression suites exercises the intelligent diagnosis operand parse
 
 Two real runtime defects were corrected: the Intel scaled-index detector previously used an instruction-relative offset for matches within a memory operand, so expressions like [rbx + rcx*4] could lose the index role; and a thenable with a throwing then getter could permanently leak a session's active-request count. Timeout parsing for HOL Guard also now rejects trailing non-numeric text. The canonical edits are in the TypeScript sources; generated JS mirrors and dist artifacts remain part of the package and must be rebuilt together.
 
-On the local Windows test runner, npm run test:coverage passes 192 tests and reports **70.01% line, 77.40% function, and 81.71% branch coverage**. The required CI floors are **68% line, 74% function, and 79% branch** to provide cross-platform headroom; verify the actual Linux coverage output on the PR before merging. Authenticated, model-driven Claude/Codex E2E calls still require an explicit opt-in and are not claimed by the existing real-CLI registration test. See Issue #68 for the next work items.
+On the local Windows test runner, npm run test:coverage passes 192 tests and reports **70.01% line, 77.40% function, and 81.71% branch coverage**. The required CI floors at that time were **68% line, 74% function, and 79% branch** to provide cross-platform headroom; verify the actual Linux coverage output on the PR before merging. Authenticated, model-driven Claude/Codex E2E calls still require an explicit opt-in and are not claimed by the existing real-CLI registration test. See Issue #68 for the next work items. These figures are historical; the current floors and measurements are listed in the v0.20.0 coverage status below.
+
+## v0.20.0 coverage status (December 2026)
+
+The v0.20.0 roadmap work raised the CI coverage floors from 68/74/79 to **70% lines, 76% functions and 80% branches** and replaced smoke-level session coverage with real runtime paths. On the local Windows test runner (Node v26.12.1), `npm run check` passes **449 tests (438 pass, 0 fail, 11 platform/CI skips)** and `npm run test:coverage` reports **86.80% lines, 83.43% branches and 88.36% functions** across all files.
+
+New deterministic suites cover the real `DapSession` runtime paths (mutation stop waits, GDB launch ordering and deferred configurationDone, the GDB variables paging retry, runtime snapshot collection with locals dedupe/registers/disassembly/modules/exception info/collection errors, thread-stop edge cases and disconnect tolerance) and the complete `debug_adopt_child` handler (fail-closed gates, launch and attach adoption, child initialize failure cleanup and adapter discovery failures), all through a behavior-flag-driven fake DAP adapter that never launches a target. The re-audit follow-up (N-1…N-5) added further regression suites: `rr` replay spawn-error recovery (cross-platform zombie guard plus a Linux end-to-end check), strict base64 memory decoding edge cases, the sticky terminal-event tracker past the 200-event history cap, and aggregate-deadline clamping for the timeline and progress-probe sampling loops; a final-review follow-up anchors the relative-adapter-path resolution against the spawn cwd, and a CodeQL follow-up makes the CodeLLDB dump path quoting escape backslash, quote and dollar in one pass so Windows-style paths reach the LLDB command as escaped `\\` pairs.
+
+JavaScript adapter files (`.mjs`, `.cjs`, `.js`) passed as the adapter command are now spawned through the current Node runtime instead of directly: Windows raises EFTYPE for such files and POSIX does not guarantee the executable bit. Native EFTYPE/EACCES diagnostics for genuinely invalid executables are unchanged. A short confirm window after the `spawn` event now rejects starts whose child exits immediately — a silent glibc `posix_spawn` exec failure surfaces as exit 127 one tick later — and events emitted during that window are replayed to `waitForEvent` callers that register after `start()` resolves.
 
 ## Real-adapter fault injection (Issue #68)
 

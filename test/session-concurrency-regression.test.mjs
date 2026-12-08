@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DapSessionRegistry } from '../src/dap/session-registry.js';
+import { GuardedDapSession } from '../src/dap/guarded-session.js';
 import { runWithDapOperationContext, currentDapOperationContext } from '../src/dap/operation-context.js';
 
 function deferred() {
@@ -212,4 +213,126 @@ test('concurrent operation contexts do not leak identity between requests',async
  const results=await Promise.all(tasks);
  assert.equal(new Set(results).size,24);
  assert.equal(currentDapOperationContext(),undefined);
+});
+
+// ---------------------------------------------------------------------------
+// P2.07 — session isolation, detach vs terminate, fail-fast lifecycle locking
+// ---------------------------------------------------------------------------
+
+test('close passes terminateDebuggee through: false detaches, omitted terminates',async()=>{
+ const calls=[];
+ const r=new DapSessionRegistry({sessionFactory:()=>({
+   snapshot(){return {};},
+   async disconnect(terminateDebuggee){calls.push(terminateDebuggee);}
+ })});
+ r.create('detach-me');
+ await r.close('detach-me',false);
+ r.create('terminate-me');
+ await r.close('terminate-me');
+ assert.deepEqual(calls,[false,true],'the registry forwards the detach/terminate decision to the session');
+ await r.closeAll();
+});
+
+test('closeAll detaches debuggees by default so shutdown keeps them alive',async()=>{
+ const calls=[];
+ const r=new DapSessionRegistry({sessionFactory:()=>({
+   snapshot(){return {};},
+   async disconnect(terminateDebuggee){calls.push(terminateDebuggee);}
+ })});
+ r.create('child-one');
+ await r.closeAll();
+ assert.deepEqual(calls,[false,false],'default session and created session both detach on shutdown');
+});
+
+test('a competing lifecycle request fails fast with a deterministic error instead of deadlocking',async()=>{
+ const session=new GuardedDapSession();
+ const gate=deferred();
+ const first=session.runExclusiveLifecycle('start',async()=>{
+   await gate.promise;
+   return 'first';
+ });
+ await assert.rejects(
+   ()=>session.runExclusiveLifecycle('attach',async()=>'second'),
+   (error)=>{
+     assert.match(error.message,/Cannot attach while lifecycle operation 'start' is already in progress/);
+     return true;
+   });
+ gate.resolve();
+ assert.equal(await first,'first');
+ assert.equal(await session.runExclusiveLifecycle('reset',async()=>'third'),'third','the lock is released once the owner finished');
+});
+
+test('a failed lifecycle operation releases the lock for the next request',async()=>{
+ const session=new GuardedDapSession();
+ await assert.rejects(
+   ()=>session.runExclusiveLifecycle('launch',async()=>{throw new Error('launch failed');}),
+   /launch failed/);
+ assert.equal(await session.runExclusiveLifecycle('attach',async()=>'recovered'),'recovered','a throwing operation must not wedge the session');
+});
+
+test('nested lifecycle calls from the same async transaction stay reentrant',async()=>{
+ const session=new GuardedDapSession();
+ const result=await session.runExclusiveLifecycle('open-dump',async()=>{
+   const inner=await session.runExclusiveLifecycle('start',async()=>'inner-ok');
+   return `outer-${inner}`;
+ });
+ assert.equal(result,'outer-inner-ok');
+ assert.equal(await session.runExclusiveLifecycle('reset',async()=>'after'),'after','the reentrant chain released the lock cleanly');
+});
+
+test('lifecycle locks are per-session: a busy session never blocks another one',async()=>{
+ const busy=new GuardedDapSession();
+ const idle=new GuardedDapSession();
+ const gate=deferred();
+ const job=busy.runExclusiveLifecycle('launch',async()=>{
+   await gate.promise;
+   return 'busy-done';
+ });
+ assert.equal(await idle.runExclusiveLifecycle('attach',async()=>'idle-done'),'idle-done','the idle session runs while the busy one holds its own lock');
+ gate.resolve();
+ assert.equal(await job,'busy-done');
+});
+
+test('120 seeded guarded lifecycles complete without lock leakage or retention',async()=>{
+ // P2.10: deterministic seed, 120 create→lifecycle→close cycles over real
+ // GuardedDapSession instances; the lifecycle marker always clears and the
+ // registry keeps no residue.
+ let state=0xC0DE;
+ const rand=(max)=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state%max;};
+ const operations=['start','attach','open-dump','launch','reset'];
+ const registry=new DapSessionRegistry();
+ const baselineHandles=process.getActiveResourcesInfo().length;
+ let completed=0;
+ try{
+  for(let i=0;i<120;i++){
+   const {sessionId,session}=registry.create();
+   const op=operations[rand(operations.length)];
+   const result=await session.runExclusiveLifecycle(op,async()=>'done-'+i);
+   assert.equal(result,'done-'+i);
+   assert.equal(session.snapshot().lifecycleOperation,undefined,'the lock is released after every lifecycle');
+   await registry.close(sessionId,false);
+   assert.equal(registry.has(sessionId),false);
+   completed++;
+  }
+ }finally{
+  await registry.closeAll();
+ }
+ assert.equal(completed,120);
+ assert.equal(registry.list().length,1,'only the default session remains');
+ assert.equal(registry.list()[0].activeRequests,0);
+ assert.ok(process.getActiveResourcesInfo().length<=baselineHandles+2,'no handle retention across 120 lifecycles');
+});
+
+test('a concurrent read reports the in-flight lifecycle operation without blocking',async()=>{
+ const session=new GuardedDapSession();
+ const gate=deferred();
+ const job=session.runExclusiveLifecycle('launch',async()=>{
+   await gate.promise;
+ });
+ const during=session.snapshot();
+ assert.equal(during.lifecycleOperation,'launch','read-only callers can see which mutation owns the session');
+ assert.equal(during.adapterRunning,false);
+ gate.resolve();
+ await job;
+ assert.equal(session.snapshot().lifecycleOperation,undefined,'the marker disappears after the owner finished');
 });

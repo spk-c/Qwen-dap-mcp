@@ -130,6 +130,10 @@ function createResumeWait(session: GuardedDapSession, timeoutMs: number) {
 }
 async function continueToOutcome(session: GuardedDapSession, threadId: number, timeoutMs: number): Promise<ResumeOutcome> {
     const waiter = createResumeWait(session, timeoutMs);
+    // continueExecution can outlive the outcome timer; observe a possible early
+    // rejection right away so Node never reports it as an unhandled rejection
+    // (same pattern as run-to-stop.ts). The promise is still awaited below.
+    void waiter.promise.catch(() => undefined);
     try {
         await session.continueExecution(threadId, false, timeoutMs);
         return await waiter.promise;
@@ -270,12 +274,23 @@ export async function findWriter(session: GuardedDapSession, options: WriterOpti
             throw error;
         }
         let after;
-        if (outcome.event === 'stopped') {
-            const stopped = outcome.body;
-            const stoppedThreadId = stopped?.threadId ?? selectedThreadId;
-            after = await session.runtimeSnapshot({ ...snapshotOptions, threadId: stoppedThreadId });
+        let cleanupWarning: string | undefined;
+        try {
+            if (outcome.event === 'stopped') {
+                const stopped = outcome.body;
+                const stoppedThreadId = stopped?.threadId ?? selectedThreadId;
+                after = await session.runtimeSnapshot({ ...snapshotOptions, threadId: stoppedThreadId });
+            }
         }
-        const cleanupWarning = await watch.cleanup(after?.frame.id ?? frameId);
+        catch (error) {
+            // A failed writer-stop snapshot must still remove the temporary watch.
+            cleanupWarning = await watch.cleanup(frameId);
+            if (cleanupWarning) {
+                throw new DapError(`${error instanceof Error ? error.message : String(error)}; additionally failed to remove the temporary writer watch: ${cleanupWarning}`);
+            }
+            throw error;
+        }
+        cleanupWarning = await watch.cleanup(after?.frame.id ?? frameId);
         const hitConfirmed = outcome.event === 'stopped' && isDataBreakpointStop(outcome.body);
         return {
             query: {

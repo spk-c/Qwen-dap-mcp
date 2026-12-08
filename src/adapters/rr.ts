@@ -30,10 +30,15 @@ function probeVersion(command: string): string {
         shell: false,
         windowsHide: true,
         timeout: 8_000,
-        maxBuffer: 64 * 1024,
+        maxBuffer: 128 * 1024,
     });
     if (result.error || result.status !== 0) {
-        throw new DapError(`Unable to execute rr at '${command}': ${result.error?.message ?? result.stderr?.trim() ?? `exit ${String(result.status)}`}`);
+        // `||` instead of `??`: an empty stderr string must fall through to the
+        // exit-code/signal reason instead of producing a trailing empty reason.
+        const reason = result.error?.message
+            || result.stderr?.trim()
+            || (result.status === null ? `signal ${String(result.signal)}` : `exit ${String(result.status)}`);
+        throw new DapError(`Unable to execute rr at '${command}': ${reason}`);
     }
     const version = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
         .split(/\r?\n/)
@@ -54,6 +59,9 @@ export type RrRecordingOptions = {
     timeoutMs?: number;
     args?: string[];
     env?: NodeJS.ProcessEnv;
+    // rr record flags inserted before the target program, e.g. ['-F'] to
+    // force past arch-bug checkpoints on imperfectly configured hosts.
+    rrArgs?: string[];
 };
 export function discoverRr(options: RrDiscoveryOptions = {}) {
     if (process.platform !== 'linux') {
@@ -119,6 +127,7 @@ export function recordWithRr(options: RrRecordingOptions) {
     }
     const args = [
         'record',
+        ...(options.rrArgs ?? []),
         ...(traceDir ? ['-o', traceDir] : []),
         program,
         ...(options.args ?? []),

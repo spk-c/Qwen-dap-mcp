@@ -26,7 +26,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 const CORE_ATTACH_KEYS = new Set(['coreFile', 'program', 'type', 'request', 'name', 'sourceMap']);
 const CODELLDB_DUMP_KEYS = new Set(['type', 'request', 'name', 'targetCreateCommands', 'processCreateCommands', 'sourceMap']);
-const CODELLDB_DUMP_COMMAND = /^target create -c "(?:[^"\\\r\n]|\\["\\])*"(?: "(?:[^"\\\r\n]|\\["\\])*")?$/;
+// The escape class mirrors quoteLldbPath(): it emits \" for quotes, \\ for
+// backslashes, and \$ for dollar signs (LLDB variable substitution), so the
+// inspect-only allowlist must accept all three or generated $-paths fail closed.
+const CODELLDB_DUMP_COMMAND = /^target create -c "(?:[^"\\\r\n]|\\["\\$])*"(?: "(?:[^"\\\r\n]|\\["\\$])*")?$/;
 function hasOnlyKeys(value: Record<string, unknown>, keys: ReadonlySet<string>): boolean {
     return Object.keys(value).every((key) => keys.has(key));
 }

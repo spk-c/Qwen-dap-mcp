@@ -1,10 +1,30 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DapError } from '../dap/errors.js';
+import { DapError, spawnFailureHint } from '../dap/errors.js';
 import { buildRrReplayPlan } from './rr.js';
 const MAX_STDERR_LINES = 100;
+const SIGTERM_GRACE_MS = 1_500;
+const SIGKILL_GRACE_MS = 2_000;
 function hasExited(child) {
     return child.exitCode !== null || child.signalCode !== null;
+}
+function waitForExit(child, timeoutMs) {
+    if (hasExited(child))
+        return Promise.resolve(true);
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (exited) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            child.off('exit', onExit);
+            resolve(exited);
+        };
+        const onExit = () => finish(true);
+        const timer = setTimeout(() => finish(hasExited(child)), timeoutMs);
+        child.once('exit', onExit);
+    });
 }
 export class ManagedRrReplay {
     child;
@@ -13,10 +33,12 @@ export class ManagedRrReplay {
     port;
     rr;
     startedAt;
+    readyConfirmed = false;
     status() {
         const child = this.child;
         return {
             running: Boolean(child && !hasExited(child)),
+            readyConfirmed: this.readyConfirmed,
             ...(child?.pid ? { pid: child.pid } : {}),
             ...(this.traceDir ? { traceDir: this.traceDir } : {}),
             ...(this.port ? { port: this.port } : {}),
@@ -35,17 +57,25 @@ export class ManagedRrReplay {
             ...(options.rrPath ? { rrPath: options.rrPath } : {}),
         });
         this.stderrLines = [];
+        this.readyConfirmed = false;
         this.traceDir = plan.traceDir;
         this.port = options.port;
         this.rr = plan.rr;
         this.startedAt = new Date().toISOString();
-        const child = spawn(plan.command, plan.args, {
-            cwd: plan.traceDir,
-            env: process.env,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
+        let child;
+        try {
+            child = spawn(plan.command, plan.args, {
+                cwd: plan.traceDir,
+                env: process.env,
+                stdio: ['pipe', 'pipe', 'pipe'],
+                shell: false,
+                windowsHide: true,
+            });
+        }
+        catch (error) {
+            const hint = spawnFailureHint(error);
+            throw new DapError(`Failed to start rr replay: ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error });
+        }
         this.child = child;
         const capture = (chunk) => {
             const lines = String(chunk).split(/\r?\n/).filter(Boolean);
@@ -63,7 +93,14 @@ export class ManagedRrReplay {
             };
             const onError = (error) => {
                 cleanup();
-                reject(new DapError(`Failed to start rr replay: ${error.message}`, { cause: error }));
+                // A spawn error emits no exit event, so the child would otherwise
+                // stay a zombie (exitCode/signalCode null) that blocks the next
+                // start() with "already running" even though no process exists.
+                if (this.child === child) {
+                    this.child = undefined;
+                }
+                const hint = spawnFailureHint(error);
+                reject(new DapError(`Failed to start rr replay: ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error }));
             };
             const cleanup = () => {
                 child.off('spawn', onSpawn);
@@ -79,11 +116,20 @@ export class ManagedRrReplay {
                 const detail = child.signalCode ? `signal ${child.signalCode}` : `exit code ${String(child.exitCode)}`;
                 throw new DapError(`rr replay exited before debugger attach (${detail}). stderr: ${this.stderrLines.slice(-10).join(' | ')}`);
             }
-            if (this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line)))
+            if (this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line))) {
+                this.readyConfirmed = true;
                 break;
-            if (Date.now() - started >= 750)
-                break;
+            }
+            // The readiness wait is bounded solely by readyTimeoutMs; when the
+            // pattern never arrives, status() reports readyConfirmed=false so a
+            // silent adapter is not claimed ready before it can actually listen.
             await delay(100);
+        }
+        // A pattern that arrived during the final poll interval still counts as
+        // observed: the configured timeout bounds the wait, not the polling
+        // granularity (otherwise a pattern at timeout-epsilon is dropped).
+        if (!this.readyConfirmed && this.stderrLines.some((line) => /listen|gdb|remote|waiting/i.test(line))) {
+            this.readyConfirmed = true;
         }
         return this.status();
     }
@@ -93,12 +139,12 @@ export class ManagedRrReplay {
             return this.status();
         if (!hasExited(child)) {
             child.kill('SIGTERM');
-            const deadline = Date.now() + 1_500;
-            while (!hasExited(child) && Date.now() < deadline)
-                await delay(50);
-            if (!hasExited(child)) {
+            // Bound the wait by the actual exit event so stop() never resolves
+            // while the owned replay process is still alive.
+            const exitedAfterTerm = await waitForExit(child, SIGTERM_GRACE_MS);
+            if (!exitedAfterTerm) {
                 child.kill('SIGKILL');
-                await delay(50);
+                await waitForExit(child, SIGKILL_GRACE_MS);
             }
         }
         this.child = undefined;

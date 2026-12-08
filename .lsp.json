@@ -1,0 +1,130 @@
+{
+  "typescript": {
+    "command": "node",
+    "args": [
+      "node_modules/typescript/bin/tsc",
+      "--lsp",
+      "--stdio"
+    ],
+    "extensionToLanguage": {
+      ".ts": "typescript",
+      ".tsx": "typescriptreact",
+      ".js": "javascript",
+      ".jsx": "javascriptreact",
+      ".mjs": "javascript",
+      ".cjs": "javascript",
+      ".mts": "typescript",
+      ".cts": "typescript"
+    },
+    "startupTimeout": 30000
+  },
+  "python": {
+    "command": "node",
+    "args": [
+      "scripts/lsp-launch.mjs",
+      "python",
+      "--stdio"
+    ],
+    "extensionToLanguage": {
+      ".py": "python",
+      ".pyi": "python"
+    },
+    "settings": {
+      "python": {
+        "analysis": {
+          "diagnosticMode": "openFilesOnly",
+          "autoSearchPaths": true,
+          "exclude": [
+            "**/node_modules",
+            "**/dist",
+            "**/.git",
+            "**/.venv"
+          ]
+        }
+      }
+    },
+    "startupTimeout": 20000
+  },
+  "cpp": {
+    "command": "clangd",
+    "args": [
+      "--background-index",
+      "-j=2",
+      "--pch-storage=memory",
+      "--header-insertion=never"
+    ],
+    "extensionToLanguage": {
+      ".cpp": "cpp",
+      ".cc": "cpp",
+      ".cxx": "cpp",
+      ".c": "c",
+      ".h": "cpp",
+      ".hpp": "cpp"
+    },
+    "startupTimeout": 20000
+  },
+  "yaml": {
+    "command": "node",
+    "args": [
+      "scripts/lsp-launch.mjs",
+      "yaml",
+      "--stdio"
+    ],
+    "extensionToLanguage": {
+      ".yaml": "yaml",
+      ".yml": "yaml"
+    },
+    "settings": {
+      "yaml": {
+        "schemaStore": {
+          "enable": false
+        },
+        "validate": true
+      }
+    },
+    "startupTimeout": 20000
+  },
+  "json": {
+    "command": "node",
+    "args": [
+      "scripts/lsp-launch.mjs",
+      "json",
+      "--stdio"
+    ],
+    "extensionToLanguage": {
+      ".json": "json",
+      ".jsonc": "jsonc"
+    },
+    "startupTimeout": 20000,
+    "settings": {
+      "json": {
+        "validate": {
+          "enable": true
+        },
+        "schemaDownload": {
+          "enable": false
+        }
+      }
+    }
+  },
+  "bash": {
+    "command": "node",
+    "args": [
+      "scripts/lsp-launch.mjs",
+      "bash",
+      "start"
+    ],
+    "extensionToLanguage": {
+      ".sh": "shellscript",
+      ".bash": "shellscript"
+    },
+    "env": {
+      "GLOB_PATTERN": "scripts/**/*@(.sh|.bash)"
+    },
+    "startupTimeout": 20000,
+    "initializationOptions": {
+      "globPattern": "scripts/**/*@(.sh|.bash)",
+      "includeAllWorkspaceSymbols": false
+    }
+  }
+}

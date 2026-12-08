@@ -126,7 +126,7 @@ Update the npm-backed Qwen extension using the extension manager in your install
 | GitHub Copilot in VS Code | `.vscode/mcp.json` `servers` | MCP tools in Agent mode |
 | Browser-only / cloud task | Not direct local stdio | Requires independent secure execution path |
 
-The project includes **automatic protocol-level stdio initialize + tools/list smoke tests** with Claude Code, Codex CLI and Gemini client identities. These prove the shared MCP server protocol and example configuration consistency, not full end-to-end verification inside proprietary client applications. Native debugger E2E checks run separately. Run `npm run test:clients` from a built checkout.
+The project includes **automatic protocol-level stdio initialize + tools/list smoke tests** with Claude Code, Codex CLI and Gemini client identities. These prove the shared MCP server protocol and example configuration consistency, not full end-to-end verification inside proprietary client applications. Native debugger E2E checks run separately. Run `npm run test:clients` from a built checkout. Genuine CLI registration is additionally verified in CI with pinned Claude Code 2.1.316 and Codex CLI 0.166.0; see the [verified client versions and support levels](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/clients/other-clients.md) table.
 
 ## 30-second example
 
@@ -295,6 +295,7 @@ Start with the [documentation index](https://github.com/spk-c/Qwen-dap-mcp/blob/
 | CodeLLDB on Windows | [docs/CODELLDB_WINDOWS.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/CODELLDB_WINDOWS.md) |
 | LLVM `lldb-dap` | [docs/lldb-dap.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/lldb-dap.md) |
 | GNU GDB DAP | [docs/gdb-dap.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/gdb-dap.md) |
+| Adapter capabilities & fallbacks | [docs/adapter-capabilities.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/adapter-capabilities.md) |
 | Remote debugging | [docs/remote-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/remote-debugging.md) |
 | Hang/deadlock analysis | [docs/hang-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/hang-debugging.md) |
 | Differential debugging | [docs/differential-debugging.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/docs/differential-debugging.md) |
@@ -314,7 +315,7 @@ npm ci
 npm run check
 ```
 
-`src/**/*.ts` is the source of truth for 51 runtime modules; generated JavaScript mirrors and declarations are checked by CI. The **full** TypeScript `strict: true` migration is complete ([issue #24](https://github.com/spk-c/Qwen-dap-mcp/issues/24), PRs #52–#56). CI enforces zero strict compiler diagnostics; native debugger support remains limited to the adapters and scenarios tested in CI.
+`src/**/*.ts` is the source of truth for 52 runtime modules; generated JavaScript mirrors and declarations are checked by CI. The **full** TypeScript `strict: true` migration is complete ([issue #24](https://github.com/spk-c/Qwen-dap-mcp/issues/24), PRs #52–#56). CI enforces zero strict compiler diagnostics; native debugger support remains limited to the adapters and scenarios tested in CI.
 
 See [CONTRIBUTING.md](https://github.com/spk-c/Qwen-dap-mcp/blob/main/CONTRIBUTING.md) before opening a pull request.
 

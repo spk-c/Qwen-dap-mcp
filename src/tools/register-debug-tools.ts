@@ -8,7 +8,7 @@ import { debugContinueOutputSchema, debugDisconnectOutputSchema, debugSnapshotOu
 const jsonRecord = z.record(z.string(), z.unknown());
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or adapter-resolvable source file path'),
-    lines: z.array(z.number().int().positive()).min(1),
+    lines: z.array(z.number().int().positive()).min(1).max(4096),
 });
 const sourceBreakpointSchema = z.object({
     line: z.number().int().positive(),
@@ -73,7 +73,7 @@ function wrapStructured<T>(handler: (args: T) => Promise<unknown>) {
         }
     };
 }
-function decodeBase64Strict(data: string): Buffer {
+export function decodeBase64Strict(data: string): Buffer {
     const compact = data.replace(/\s+/g, '');
     if (compact.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
         throw new DapError('DAP readMemory returned malformed base64 data');
@@ -119,11 +119,11 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
         description: 'Launch a native program through an initialized CodeLLDB session. Uses terminal=console so no runInTerminal reverse request is required.',
         inputSchema: z.object({
             program: z.string().min(1),
-            args: z.array(z.string()).optional(),
+            args: z.array(z.string()).max(128).optional(),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
             stopOnEntry: z.boolean().default(false),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ program, args, cwd, env, stopOnEntry, breakpoints }: { program: string; args?: string[]; cwd?: string; env?: ToolEnvironment; stopOnEntry: boolean; breakpoints?: BreakpointGroup[] }) => session.launch(buildCodeLldbLaunchConfiguration({
         program: program,
@@ -139,7 +139,7 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
             pid: z.number().int().positive(),
             program: z.string().min(1).optional(),
             stopOnEntry: z.boolean().default(true),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ pid, program, stopOnEntry, breakpoints }: { pid: number; program?: string; stopOnEntry: boolean; breakpoints?: BreakpointGroup[] }) => session.attach(buildCodeLldbAttachConfiguration({
         pid: pid,
@@ -151,7 +151,7 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
         description: 'Start a local Debug Adapter Protocol process and initialize a debug session. The adapter is spawned directly without a shell.',
         inputSchema: z.object({
             adapterCommand: z.string().min(1),
-            adapterArgs: z.array(z.string()).optional(),
+            adapterArgs: z.array(z.string()).max(128).optional(),
             adapterId: z.string().min(1),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
@@ -171,12 +171,12 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
     server.registerTool('debug_launch', {
         title: 'Launch Debuggee',
         description: 'Send a DAP launch request, wait for initialization, configure optional source breakpoints, and complete DAP configuration.',
-        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).optional() }),
+        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).max(128).optional() }),
     }, wrap(async ({ configuration, breakpoints }: { configuration: ToolConfiguration; breakpoints?: BreakpointGroup[] }) => session.launch(configuration, (breakpoints ?? []))));
     server.registerTool('debug_attach', {
         title: 'Attach Debugger',
         description: 'Send a DAP attach request to an authorized local target and complete DAP configuration.',
-        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).optional() }),
+        inputSchema: z.object({ configuration: jsonRecord, breakpoints: z.array(breakpointGroupSchema).max(128).optional() }),
     }, wrap(async ({ configuration, breakpoints }: { configuration: ToolConfiguration; breakpoints?: BreakpointGroup[] }) => session.attach(configuration, (breakpoints ?? []))));
     server.registerTool('debug_set_breakpoints', {
         title: 'Set Source Breakpoints',
@@ -186,7 +186,7 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
     server.registerTool('debug_set_source_breakpoints', {
         title: 'Set Advanced Source Breakpoints',
         description: 'Replace source breakpoints for one file, including optional condition, hit condition, column and log message.',
-        inputSchema: z.object({ source: z.string().min(1), breakpoints: z.array(sourceBreakpointSchema) }),
+        inputSchema: z.object({ source: z.string().min(1), breakpoints: z.array(sourceBreakpointSchema).max(128) }),
     }, wrap(async ({ source, breakpoints }: { source: string; breakpoints: SourceBreakpoint[] }) => ({
         source,
         breakpoints: await session.setSourceBreakpoints(source, breakpoints),
@@ -194,12 +194,12 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
     server.registerTool('debug_set_function_breakpoints', {
         title: 'Set Function Breakpoints',
         description: 'Replace function breakpoints when supported by the active DAP adapter.',
-        inputSchema: z.object({ breakpoints: z.array(functionBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(functionBreakpointSchema).max(128) }),
     }, wrap(async ({ breakpoints }: { breakpoints: FunctionBreakpoint[] }) => session.setFunctionBreakpoints(breakpoints)));
     server.registerTool('debug_set_instruction_breakpoints', {
         title: 'Set Instruction Breakpoints',
         description: 'Replace instruction breakpoints at DAP instruction references when supported by the adapter.',
-        inputSchema: z.object({ breakpoints: z.array(instructionBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(instructionBreakpointSchema).max(1024) }),
     }, wrap(async ({ breakpoints }: { breakpoints: InstructionBreakpoint[] }) => session.setInstructionBreakpoints(breakpoints)));
     server.registerTool('debug_data_breakpoint_info', {
         title: 'Resolve Data Breakpoint',
@@ -213,14 +213,14 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
     server.registerTool('debug_set_data_breakpoints', {
         title: 'Set Data Breakpoints',
         description: 'Replace data breakpoints/watchpoints using dataIds returned by debug_data_breakpoint_info.',
-        inputSchema: z.object({ breakpoints: z.array(dataBreakpointSchema) }),
+        inputSchema: z.object({ breakpoints: z.array(dataBreakpointSchema).max(128) }),
     }, wrap(async ({ breakpoints }: { breakpoints: DataBreakpoint[] }) => session.setDataBreakpoints(breakpoints)));
     server.registerTool('debug_set_exception_breakpoints', {
         title: 'Configure Exception Breakpoints',
         description: 'Configure adapter-defined exception filters, optionally with filter conditions.',
         inputSchema: z.object({
-            filters: z.array(z.string()).default([]),
-            filterOptions: z.array(exceptionFilterOptionSchema).optional(),
+            filters: z.array(z.string()).max(128).default([]),
+            filterOptions: z.array(exceptionFilterOptionSchema).max(128).optional(),
         }),
     }, wrap(async ({ filters, filterOptions }: { filters: string[]; filterOptions?: ExceptionFilterOption[] }) => session.setExceptionBreakpoints(filters, filterOptions)));
     server.registerTool('debug_pause', {
@@ -253,7 +253,14 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
             timeoutMs: z.number().int().min(1000).max(120000).default(15000),
         }),
     }, wrap(async ({ action, threadId, waitForStop, timeoutMs }: { action: 'next' | 'stepIn' | 'stepOut'; threadId: number; waitForStop: boolean; timeoutMs: number }) => session.step(action, threadId, waitForStop, timeoutMs)));
-    server.registerTool('debug_threads', { title: 'List Threads', description: 'List threads in the current debuggee.' }, async () => {
+    server.registerTool('debug_threads', {
+        title: 'List Threads',
+        description: 'List threads in the current debuggee. The session must be launched, attached, or opened as a dump; thread IDs from this list feed debug_stack, debug_pause, debug_continue, and debug_step.',
+        // An explicit (empty) inputSchema is required so the MCP SDK executor
+        // passes parsed arguments to the handler; without it the session-routing
+        // proxy cannot see or strip the optional sessionId argument.
+        inputSchema: z.object({}),
+    }, async () => {
         try {
             return result(await session.threads());
         }
@@ -263,7 +270,7 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
     });
     server.registerTool('debug_stack', {
         title: 'Read Stack Trace',
-        description: 'Read stack frames for a thread.',
+        description: 'Read stack frames for a stopped thread, starting at startFrame and bounded by levels. The returned frame IDs feed debug_scopes, debug_variables, debug_evaluate, and disassembly.',
         inputSchema: z.object({
             threadId: z.number().int().positive(),
             startFrame: z.number().int().nonnegative().default(0),
@@ -350,8 +357,12 @@ export function registerDebugTools(server: McpServer, session: GuardedDapSession
         description: 'Inspect debugger lifecycle state, the selected stop, recent DAP events, and bounded adapter stderr without changing target execution. Use this to determine whether a session is initialized, running, stopped, postmortem, exited, or failed before choosing another debug tool; it is diagnostic only and does not resume, launch, attach, or terminate the debuggee.',
         annotations: READ_ONLY_LOCAL_TOOL_ANNOTATIONS,
         outputSchema: debugStatusOutputSchema,
+        // An explicit (empty) inputSchema is required so the MCP SDK executor
+        // passes parsed arguments to the handler; without it the session-routing
+        // proxy cannot see or strip the optional sessionId argument.
+        inputSchema: z.object({}),
     }, async () => structuredResult(session.snapshot()));
-    server.registerTool('debug_events', { title: 'Recent DAP Events', description: 'Return recent asynchronous DAP events.', inputSchema: z.object({ limit: z.number().int().positive().max(200).default(25) }) }, wrap(async ({ limit }: { limit: number }) => session.connection.recentEvents.slice(-limit)));
+    server.registerTool('debug_events', { title: 'Recent DAP Events', description: 'Return the most recent asynchronous DAP events, bounded by limit. Use this to inspect stopped, continued, output, exited, and terminated progress that no explicit tool result covers.', inputSchema: z.object({ limit: z.number().int().positive().max(200).default(25) }) }, wrap(async ({ limit }: { limit: number }) => session.connection.recentEvents.slice(-limit)));
     server.registerTool('debug_disconnect', {
         title: 'Disconnect Debugger',
         description: 'End the active DAP session and stop its local adapter process. Use this when debugging is finished or the session must be reset; do not call it when more runtime evidence is still needed. With terminateDebuggee=true it may also terminate a live target process, so this operation can destroy the current runtime state and cannot be treated as read-only.',

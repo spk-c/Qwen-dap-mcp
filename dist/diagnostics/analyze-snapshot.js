@@ -60,12 +60,12 @@ function classify(snapshot) {
     const stopped = snapshot.stopped;
     const text = diagnosticText(snapshot);
     const fatality = stopped?.reason === 'exception' ? exceptionFatality(snapshot) : undefined;
+    // Specificity order: concrete crash-family text (allocator/sanitizer
+    // diagnostics, overflow, divisor, control flow, self-termination) wins
+    // over the generic signal families, so an ASan "heap-use-after-free"
+    // report is not downgraded to a bare SIGSEGV segmentation-fault.
     if (/access violation|exc_bad_access/.test(text))
         return crashClassification('access-violation', 'high', fatality);
-    if (/segmentation fault|sigsegv/.test(text))
-        return crashClassification('segmentation-fault', 'high', fatality);
-    if (/bus error|sigbus/.test(text))
-        return crashClassification('signal', 'high', fatality);
     if (/stack overflow|stackoverflow|sigstkflt/.test(text))
         return crashClassification('stack-overflow', 'high', fatality);
     if (/divide by zero|division by zero|integer divide|sigfpe/.test(text))
@@ -76,6 +76,10 @@ function classify(snapshot) {
         return crashClassification('heap-corruption', 'high', fatality);
     if (/sigabrt|\babort\b|assertion failed|\bassert\b/.test(text))
         return crashClassification('abort-or-assert', 'high', fatality);
+    if (/segmentation fault|sigsegv/.test(text))
+        return crashClassification('segmentation-fault', 'high', fatality);
+    if (/bus error|sigbus/.test(text))
+        return crashClassification('signal', 'high', fatality);
     switch (stopped?.reason) {
         case 'exception':
             return {
@@ -143,9 +147,15 @@ export function correlateSourceDisassembly(snapshot) {
 function looksPointerLike(variable) {
     return /\*|pointer|ptr\b|address|handle|\bthis\b|\bself\b|object|reference/i.test(`${variable.name} ${variable.type ?? ''}`);
 }
+// F-47: locals could previously exhaust the whole suspicious-value budget and
+// silently skip registers. Each scope now gets an explicit budget: locals are
+// capped below the total so registers always keep a guaranteed share, and the
+// combined result still respects the total snapshot budget.
+const SUSPICIOUS_LOCAL_BUDGET = 8;
+const SUSPICIOUS_TOTAL_BUDGET = 16;
 function suspiciousValues(snapshot) {
     const output = [];
-    const scan = (scope, variables) => {
+    const scan = (scope, variables, limit) => {
         for (const variable of variables) {
             const normalized = variable.value.trim().toLowerCase();
             const compact = normalized.replace(/[`'_\s]/g, '');
@@ -169,13 +179,12 @@ function suspiciousValues(snapshot) {
                     reason: 'null-like-pointer',
                 });
             }
-            if (output.length >= 16)
+            if (output.length >= limit)
                 return;
         }
     };
-    scan('local', snapshot.locals);
-    if (output.length < 16)
-        scan('register', snapshot.registers);
+    scan('local', snapshot.locals, SUSPICIOUS_LOCAL_BUDGET);
+    scan('register', snapshot.registers, SUSPICIOUS_TOTAL_BUDGET);
     return output;
 }
 function locationText(snapshot) {
@@ -330,6 +339,29 @@ function buildHypotheses(snapshot, classification, suspicious) {
                 'Use the exception details together with the top application frame.',
                 'Inspect locals and caller frames that feed values into the faulting operation.',
                 'Confirm whether the exception is first-chance/handled or actually fatal for this run.',
+            ],
+        });
+    }
+    // F-47: non-crash stops (breakpoint/entry/pause/step/signal/unknown) used to
+    // return an empty hypothesis list, leaving hosts to invent a cause. Report the
+    // actual stop reason as structured evidence instead, keeping "unknown" explicit.
+    if (hypotheses.length === 0 && !classification.crashLikely) {
+        const stopReason = snapshot.stopped?.reason ?? 'unknown';
+        hypotheses.push({
+            kind: 'non-crash-stop',
+            title: classification.category === 'unknown'
+                ? 'The debugger stopped for an unrecognized reason; this is not evidence of a crash.'
+                : `The debugger stopped at a ${classification.category} stop (${stopReason}); this is expected control flow, not a crash.`,
+            confidence: 'high',
+            evidence: [
+                `Stop reason: ${stopReason}.`,
+                `Stopped frame: ${location}.`,
+            ],
+            suggestedChecks: [
+                'Resume the run; a breakpoint, entry, pause, step, or signal stop is normal control flow rather than a fault.',
+                classification.category === 'unknown'
+                    ? 'The stop reason was not recognized; inspect the raw DAP stop event to classify it.'
+                    : `Confirm the ${classification.category} stop matches the intended debugging step.`,
             ],
         });
     }

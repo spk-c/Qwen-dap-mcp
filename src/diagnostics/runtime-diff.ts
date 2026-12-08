@@ -1,5 +1,6 @@
 import type { DebugProtocol } from '@vscode/debugprotocol';
 import type { DapSession } from '../dap/session.js';
+import { normalizeDiagnosticPath } from './path-normalization.js';
 type RuntimeSnapshot = Awaited<ReturnType<DapSession['runtimeSnapshot']>>;
 type VariableChange = {
     key: string;
@@ -13,14 +14,6 @@ type VariableChange = {
 
 const ADDRESS_RE = /^(?:0x)?[0-9a-f]{6,}$/i;
 const NULL_RE = /^(?:0x)?0+$/i;
-function normalizeSourcePath(value: string | null | undefined): string | undefined {
-    if (!value)
-        return undefined;
-    const normalized = value.replace(/\\/g, '/');
-    return /^[A-Za-z]:\//.test(normalized)
-        ? `${normalized[0]?.toLowerCase()}${normalized.slice(1)}`.toLowerCase()
-        : normalized;
-}
 function canonicalJson(value: unknown): string {
     const visit = (input: unknown): unknown => {
         if (Array.isArray(input))
@@ -42,7 +35,7 @@ function isAddressLike(value: string): boolean {
 function frameIdentity(frame: DebugProtocol.StackFrame | undefined) {
     if (!frame)
         return undefined;
-    const sourcePath = normalizeSourcePath(frame.source?.path);
+    const sourcePath = normalizeDiagnosticPath(frame.source?.path);
     return {
         function: frame.name || '<unknown>',
         ...(sourcePath ? { sourcePath } : {}),
@@ -122,7 +115,7 @@ function diffVariables(baseline: DebugProtocol.Variable[], candidate: DebugProto
     return keys.map((key) => diffVariable(key, left.get(key), right.get(key)));
 }
 function moduleKey(module: DebugProtocol.Module): string {
-    const path = normalizeSourcePath(module.path);
+    const path = normalizeDiagnosticPath(module.path);
     return path || module.name || String(module.id);
 }
 function diffModules(baseline?: DebugProtocol.Module[], candidate?: DebugProtocol.Module[]) {

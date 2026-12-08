@@ -15,7 +15,7 @@ jobs:
         adapter: [gdb, lldb-dap]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
       - name: Install system native debuggers
@@ -50,12 +50,49 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Execute real DAP integration tests
         run: node --test integration/native-debug.mjs
+  native-linux-rr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - name: Install native debuggers and rr
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdb rr g++
+          # Mirror rr's own CI environment (github-actions-test.sh): level 0
+          # perf_event_paranoid for unprivileged recording, relaxed Yama and
+          # AppArmor user-namespace restrictions for the replay path.
+          sudo sysctl kernel.perf_event_paranoid=0
+          sudo sysctl kernel.yama.ptrace_scope=0
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sysctl kernel.perf_event_paranoid kernel.yama.ptrace_scope || true
+          rr --version
+      - name: Show perf PMU environment
+        run: |
+          uname -a
+          ls -la /sys/bus/event_source/devices/ || true
+          dmesg | grep -iE 'performance events|pmu|perf' | head -n 30 || true
+          lscpu | head -n 25 || true
+      - name: Build C++ fixture with symbols
+        run: |
+          mkdir -p integration/bin
+          g++ -std=c++17 -g -O0 -fno-omit-frame-pointer integration/fixture/native-debug.cpp -o integration/bin/native-debug
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Record and replay the fixture under real rr
+        env:
+          RUN_RR_TESTS: '1'
+          NATIVE_DAP_PATH: /usr/bin/gdb
+          NATIVE_DAP_BINARY: ${{ github.workspace }}/integration/bin/native-debug
+        run: node --test integration/rr-native.mjs
   native-windows-codelldb:
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
       - name: Download CodeLLDB from official GitHub release

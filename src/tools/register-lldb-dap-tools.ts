@@ -3,10 +3,10 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { GuardedDapSession } from '../dap/guarded-session.js';
 import { buildLldbDapAttachConfiguration, buildLldbDapLaunchConfiguration, buildLldbDapRemoteAttachConfiguration, discoverLldbDap, resolveLldbDapRemoteEndpoint, } from '../adapters/lldb-dap.js';
 import { REMOTE_DEBUG_HOSTS_ENV } from '../remote-endpoint.js';
-import { DEBUG_SESSION_CONTROL_ANNOTATIONS, LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
+import { LOCAL_TARGET_EXECUTION_ANNOTATIONS, READ_ONLY_LOCAL_TOOL_ANNOTATIONS, } from './tool-annotations.js';
 const breakpointGroupSchema = z.object({
     source: z.string().min(1),
-    lines: z.array(z.number().int().positive()).min(1),
+    lines: z.array(z.number().int().positive()).min(1).max(4096),
 });
 type BreakpointGroup = z.output<typeof breakpointGroupSchema>;
 type DiscoveryArgs = { adapterPath?: string };
@@ -52,7 +52,7 @@ export function registerLldbDapTools(server: McpServer, session: GuardedDapSessi
     server.registerTool('debug_start_lldb_dap', {
         title: 'Start lldb-dap',
         description: 'Discover and initialize the upstream LLVM lldb-dap adapter over local stdio. This starts the debugger adapter only; it does not launch or attach a debuggee until a separate launch/attach operation is requested.',
-        annotations: DEBUG_SESSION_CONTROL_ANNOTATIONS,
+        annotations: LOCAL_TARGET_EXECUTION_ANNOTATIONS,
         inputSchema: z.object({
             adapterPath: z.string().min(1).optional(),
             cwd: z.string().optional(),
@@ -73,14 +73,14 @@ export function registerLldbDapTools(server: McpServer, session: GuardedDapSessi
     server.registerTool('debug_launch_lldb_dap', {
         title: 'Launch with lldb-dap',
         description: 'Launch an authorized local native program through an initialized upstream LLVM lldb-dap session. The profile uses internalConsole so qwen-dap-mcp never needs to execute the adapter runInTerminal reverse request.',
-        annotations: DEBUG_SESSION_CONTROL_ANNOTATIONS,
+        annotations: LOCAL_TARGET_EXECUTION_ANNOTATIONS,
         inputSchema: z.object({
             program: z.string().min(1),
-            args: z.array(z.string()).optional(),
+            args: z.array(z.string()).max(128).optional(),
             cwd: z.string().optional(),
             env: z.record(z.string(), z.string()).optional(),
             stopOnEntry: z.boolean().default(false),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ program, args, cwd, env, stopOnEntry, breakpoints }: LaunchArgs) => session.launch(buildLldbDapLaunchConfiguration({
         program: program,
@@ -92,12 +92,12 @@ export function registerLldbDapTools(server: McpServer, session: GuardedDapSessi
     server.registerTool('debug_attach_lldb_dap', {
         title: 'Attach with lldb-dap',
         description: 'Attach an initialized upstream LLVM lldb-dap session to an authorized local native process by PID. This can change the target process state and should only be used when attaching is explicitly permitted.',
-        annotations: DEBUG_SESSION_CONTROL_ANNOTATIONS,
+        annotations: LOCAL_TARGET_EXECUTION_ANNOTATIONS,
         inputSchema: z.object({
             pid: z.number().int().positive(),
             program: z.string().min(1).optional(),
             stopOnEntry: z.boolean().default(true),
-            breakpoints: z.array(breakpointGroupSchema).optional(),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional(),
         }),
     }, wrap(async ({ pid, program, stopOnEntry, breakpoints }: AttachArgs) => session.attach(buildLldbDapAttachConfiguration({
         pid: pid,
@@ -112,7 +112,7 @@ export function registerLldbDapTools(server: McpServer, session: GuardedDapSessi
             host: z.string().min(1).describe(`Authorized lldb-server hostname/IP. Loopback is allowed automatically; other exact hosts require ${REMOTE_DEBUG_HOSTS_ENV}.`),
             port: z.number().int().min(1).max(65535).describe('lldb-server gdbserver TCP port from 1 through 65535.'),
             program: z.string().min(1).optional().describe('Optional local matching executable image for symbols and pre-attach breakpoint resolution.'),
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoints configured around remote attach setup.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoints configured around remote attach setup.'),
         }),
     }, wrap(async ({ host, port, program, breakpoints }: RemoteAttachArgs) => {
         const options = {

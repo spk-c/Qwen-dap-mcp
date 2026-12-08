@@ -120,6 +120,65 @@ test('nearest instruction selection tolerates missing exact instruction IP',()=>
   const f={...app,instructionPointerReference:'0x1005'};
   const e={index:0,frame:f,locals:[],registers:[],disassembly:[{address:'0x1000',instruction:'nop'},{address:'0x1004',instruction:'mov eax, ebx'}]};
   assert.equal(analyzeInstructionOperands(e).instruction.address,'0x1004');
+  assert.equal(analyzeInstructionOperands(e).instructionMatch,'nearest-address');
+});
+
+test('F-16: an exact IP match is reported as exact-address',()=>{
+  const e={index:0,frame:app,locals:[],registers:[],disassembly:[{address:'0x1004',instruction:'mov rax, [rbx]'}]};
+  const r=analyzeInstructionOperands(e);
+  assert.equal(r.instruction.address,'0x1004');
+  assert.equal(r.instructionMatch,'exact-address');
+});
+
+test('F-16: an IP inside a recorded instruction byte span is an address-span match',()=>{
+  const f={...app,instructionPointerReference:'0x1002'};
+  const e={index:0,frame:f,locals:[],registers:[],disassembly:[
+    {address:'0x1000',instruction:'mov rax, [rbx+rcx]',instructionBytes:'488b4708'}]};
+  const r=analyzeInstructionOperands(e);
+  assert.equal(r.instruction.address,'0x1000');
+  assert.equal(r.instructionMatch,'address-span');
+});
+
+test('F-16: an IP in a disassembly gap picks the nearest instruction and marks it nearest-address',()=>{
+  const f={...app,instructionPointerReference:'0x1002'};
+  const e={index:0,frame:f,locals:[],registers:[],disassembly:[
+    {address:'0x1000',instruction:'nop',instructionBytes:'90'},
+    {address:'0x1004',instruction:'mov eax, ebx',instructionBytes:'8b18'}]};
+  const r=analyzeInstructionOperands(e);
+  assert.equal(r.instruction.address,'0x1000','equal distances must prefer the instruction at or before the IP');
+  assert.equal(r.instructionMatch,'nearest-address');
+});
+
+test('F-16: a missing or unparsable IP does not claim a crash instruction',()=>{
+  const eNoIp={index:0,frame:{...app,instructionPointerReference:undefined},locals:[],registers:[],disassembly:[{address:'0x1000',instruction:'nop'}]};
+  assert.equal(analyzeInstructionOperands(eNoIp).instructionMatch,'unverified');
+  const eBad={index:0,frame:{...app,instructionPointerReference:'nonsense'},locals:[],registers:[],disassembly:[{address:'0x1000',instruction:'nop'}]};
+  assert.equal(analyzeInstructionOperands(eBad).instructionMatch,'unverified');
+});
+
+test('F-16: ASLR-style 64-bit addresses keep span matching exact',()=>{
+  const f={...app,instructionPointerReference:'0x7ff6a1b2c3d2'};
+  const e={index:0,frame:f,locals:[],registers:[],disassembly:[
+    {address:'0x7ff6a1b2c3d0',instruction:'mov rax, [rbx]',instructionBytes:'488b1b'}]};
+  const r=analyzeInstructionOperands(e);
+  assert.equal(r.instructionMatch,'address-span');
+});
+
+test('F-16: an odd-length instruction byte string cannot prove a span',()=>{
+  const f={...app,instructionPointerReference:'0x1002'};
+  const e={index:0,frame:f,locals:[],registers:[],disassembly:[
+    {address:'0x1000',instruction:'nop',instructionBytes:'9'},
+    {address:'0x1004',instruction:'mov eax, ebx'}]};
+  const r=analyzeInstructionOperands(e);
+  assert.equal(r.instructionMatch,'nearest-address');
+  assert.equal(r.instruction.address,'0x1000','equal distances still prefer the instruction at or before the IP');
+});
+
+test('F-16: UNC program paths infer their share root for project frame scoring',()=>{
+  const frame={name:'run',moduleId:'APP.EXE',source:{path:'\\\\server\\share\\src\\run.cpp'},line:2};
+  const score=assessProjectFrames([frame],{program:'\\\\server\\share\\APP.EXE'})[0];
+  assert.equal(score.projectControlled,true);
+  assert.ok(score.reasons.some(x=>x.includes('project')));
 });
 
 test('distinctive values shared through bounded project frames become provenance evidence',()=>{

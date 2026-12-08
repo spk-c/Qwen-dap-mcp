@@ -10,16 +10,18 @@ function normalizeLogLevel(value) {
     if (normalized === 'debug' || normalized === 'info' || normalized === 'warn' || normalized === 'error' || normalized === 'silent') {
         return normalized;
     }
-    return 'info';
+    return undefined;
 }
 function redactLogText(value) {
     return value
         .replace(/\b(Bearer\s+)[^\s"',;]+/gi, '$1[REDACTED]')
-        .replace(/\b((?:password|passwd|token|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|authorization|cookie)\s*[:=]\s*)[^\s"',;]+/gi, '$1[REDACTED]');
+        .replace(/\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED]')
+        .replace(/(\/\/)[^/\s@",;]+@/g, '$1***@')
+        .replace(/\b((?:password|passwd|token|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|authorization|cookie|session|jwt)\s*[:=]\s*)[^\s"',;]+/gi, '$1[REDACTED]');
 }
 function isSensitiveLogKey(key) {
     const compact = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
-    return ['password', 'passwd', 'secret', 'token', 'apikey', 'authorization', 'credential', 'cookie', 'privatekey'].some((word) => compact.includes(word));
+    return ['password', 'passwd', 'secret', 'token', 'apikey', 'authorization', 'credential', 'cookie', 'privatekey', 'session', 'jwt'].some((word) => compact.includes(word));
 }
 function normalizeLogValue(value, ancestors) {
     if (typeof value === 'string')
@@ -65,8 +67,24 @@ function stringifyLogRecord(record) {
     return JSON.stringify(normalizeLogValue(record, new Set()));
 }
 export function createLogger(options = {}) {
-    const configuredLevel = normalizeLogLevel(options.level ?? process.env.QWEN_DAP_LOG_LEVEL);
+    const rawLevel = options.level ?? process.env.QWEN_DAP_LOG_LEVEL;
+    const normalizedLevel = normalizeLogLevel(rawLevel);
     const sink = options.sink ?? ((line) => process.stderr.write(`${line}\n`));
+    const configuredLevel = normalizedLevel ?? 'info';
+    if (rawLevel !== undefined && normalizedLevel === undefined) {
+        try {
+            sink(stringifyLogRecord({
+                timestamp: new Date().toISOString(),
+                level: 'warn',
+                component: 'qwen-dap-mcp',
+                message: 'Unrecognized log level; falling back to info',
+                fields: { provided: rawLevel, fallback: 'info' },
+            }));
+        }
+        catch {
+            // A broken sink must not prevent logger construction.
+        }
+    }
     const write = (level, message, fields) => {
         if (LEVEL_PRIORITY[level] < LEVEL_PRIORITY[configuredLevel])
             return;

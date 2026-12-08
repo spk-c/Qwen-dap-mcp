@@ -70,6 +70,28 @@ test('nested DAP arguments redact credential maps, arrays and CLI argv securely'
  assert.equal(original.env.PATH,'/bin');
 });
 
+test('F-31: array items inherit the key context and plural credential keys are masked',()=>{
+ const out=sanitizeDapArgumentsForHolGuard({
+   passwords:['secret-a','secret-b'],
+   data:{tokens:['secret-c']},
+   list:[{apiKeys:['secret-d']}],
+   harmless:{level:2}
+ });
+ const text=JSON.stringify(out);
+ for(const secret of ['secret-a','secret-b','secret-c','secret-d']) assert.ok(!text.includes(secret),'Secret leaked: '+secret);
+ assert.ok(text.includes('__qwenDapMcpRedacted'));
+ assert.equal(out.harmless.level,2);
+});
+
+test('F-31: the same secret hashes identically across CLI args and structured values',()=>{
+ const cli=sanitizeAdapterArgsForHolGuard(['--token','shared-secret','--safe','yes']);
+ const structured=sanitizeDapArgumentsForHolGuard({token:'shared-secret'});
+ const cliDigest=cli[1].match(/sha256:([0-9a-f]{64})/)[1];
+ const structuredDigest=structured.token.sha256.replace(/^sha256:/,'');
+ assert.equal(cliDigest,structuredDigest);
+ assert.equal(cli[3],'yes');
+});
+
 test('argument sanitizer rejects cyclic structures instead of looping or leaking raw tokens',()=>{
  const obj={password:[]};
  obj.password.push(obj);

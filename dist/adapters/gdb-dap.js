@@ -34,7 +34,12 @@ function findOnPath(command) {
 }
 export function parseGdbVersion(output) {
     const firstLine = output.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
-    const match = firstLine.match(/\b(?:GNU\s+)?gdb(?:\s+\([^)]*\))?\s+(\d+)(?:\.(\d+))?/i)
+    // `minor` is always the first dot segment of the version (14.1.0 -> minor 1);
+    // patch/build segments are intentionally ignored. The optional `\)?` lets the
+    // canonical banner match after a package-name prefix such as
+    // "gdb-14.1-3.fc40 (GNU gdb) 13.2", where the banner version (13.2) — not the
+    // package prefix (14.1) — is the real GDB version.
+    const match = firstLine.match(/\b(?:GNU\s+)?gdb\)?(?:\s+\([^)]*\))?\s+(\d+)(?:\.(\d+))?/i)
         ?? output.match(/\bgdb[^\d]*(\d+)(?:\.(\d+))?/i);
     if (!match)
         return undefined;
@@ -43,6 +48,11 @@ export function parseGdbVersion(output) {
         ...(match[2] === undefined ? {} : { minor: Number(match[2]) }),
         raw: firstLine || match[0],
     };
+}
+export function assertGdbDapVersionSupported(version) {
+    if (version.major < MIN_GDB_DAP_MAJOR) {
+        throw new DapError(`GDB ${version.major}${version.minor === undefined ? '' : `.${version.minor}`} is too old for the built-in DAP interpreter. GDB ${MIN_GDB_DAP_MAJOR}+ is required.`);
+    }
 }
 function probeGdbVersion(command) {
     const result = spawnSync(command, ['--version'], {
@@ -58,9 +68,7 @@ function probeGdbVersion(command) {
     const version = parseGdbVersion(`${result.stdout ?? ''}\n${result.stderr ?? ''}`);
     if (!version)
         throw new DapError(`Unable to parse GDB version from ${command}.`);
-    if (version.major < MIN_GDB_DAP_MAJOR) {
-        throw new DapError(`GDB ${version.major}${version.minor === undefined ? '' : `.${version.minor}`} is too old for the built-in DAP interpreter. GDB ${MIN_GDB_DAP_MAJOR}+ is required.`);
-    }
+    assertGdbDapVersionSupported(version);
     return version;
 }
 function resultFor(command, source, searched) {

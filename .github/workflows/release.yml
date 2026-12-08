@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -61,7 +61,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" > /tmp/qwen-dap-ci.json
           for workflow in \
             "CI" "Native debugger end-to-end" "Native postmortem E2E" \
-            "Loopback GDB remote E2E" "Windows CodeLLDB minidump E2E" "CodeQL" "macOS native compatibility (experimental)" "Real CLI MCP registration"; do
+            "Loopback GDB remote E2E" "Windows CodeLLDB minidump E2E" "CodeQL" "macOS native compatibility" "Real CLI MCP registration"; do
             conclusion=$(jq -r --arg name "$workflow" '[.workflow_runs[] | select(.name == $name) | .conclusion] | .[0] // "missing"' /tmp/qwen-dap-ci.json)
             printf '%s: %s\n' "$workflow" "$conclusion"
             test "$conclusion" = success || { echo "Missing successful required workflow: $workflow"; exit 1; }

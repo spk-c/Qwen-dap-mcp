@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { statSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
 import { resolveExistingDirectory } from '../local-path.js';
 import { logger } from '../logger.js';
-import { DapError, DapRequestError, DapTimeoutError } from './errors.js';
+import { DapError, DapRequestError, DapTimeoutError, spawnFailureHint } from './errors.js';
 import { currentDapOperationContext } from './operation-context.js';
 import { createDapRequestPolicy, resolveDapPolicyMode, } from './request-policy.js';
 const HEADER_SEPARATOR = Buffer.from('\r\n\r\n');
@@ -12,6 +14,10 @@ const MAX_DAP_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_STDERR_LINE_CHARS = 4096;
 const TERMINATE_GRACE_MS = 1_000;
 const KILL_GRACE_MS = 2_000;
+// glibc >= 2.24 posix_spawn() returns success even when the exec fails; the
+// child then exits 127 within a tick. Confirm the child is still alive for
+// this window before start() resolves so a silent exec failure rejects.
+const SPAWN_CONFIRM_WINDOW_MS = 50;
 function childHasExited(child) {
     return child.exitCode !== null || child.signalCode !== null;
 }
@@ -36,15 +42,40 @@ function waitForChildExit(child, timeoutMs) {
         child.once('exit', onExit);
     });
 }
+const JAVASCRIPT_ADAPTER_EXTENSIONS = new Set(['.mjs', '.cjs', '.js']);
+function isJavaScriptAdapterFile(command, cwd) {
+    if (!JAVASCRIPT_ADAPTER_EXTENSIONS.has(extname(command).toLowerCase()))
+        return false;
+    try {
+        // The spawn runs in `cwd`, so a relative adapter path must be
+        // checked there instead of against process.cwd().
+        return statSync(cwd ? resolve(cwd, command) : command).isFile();
+    }
+    catch {
+        return false;
+    }
+}
 export class DapConnection extends EventEmitter {
     child;
     buffer = Buffer.alloc(0);
     nextSeq = 1;
+    // Monotonic across adapter restarts so event-history diffs stay valid
+    // even after start() clears eventHistory.
+    nextEventSeq = 1;
     transportGeneration = 0;
     pending = new Map();
     eventHistory = [];
+    // Sticky terminal marker: the bounded event history can trim an
+    // exited/terminated event away during an output flood, but sampling
+    // loops must still see that the target ended.
+    lastTerminalEvent;
     reverseRequestHistory = [];
     stderrLines = [];
+    // Events emitted during the spawn-confirm window are replayed to
+    // waitForEvent callers that register after start() resolves, so a fast
+    // adapter event is not lost across the confirm delay.
+    startSettled = true;
+    startupWindow = [];
     requestPolicy;
     constructor(options = {}) {
         super();
@@ -70,6 +101,9 @@ export class DapConnection extends EventEmitter {
     get recentEvents() {
         return this.eventHistory;
     }
+    get latestTerminalEvent() {
+        return this.lastTerminalEvent;
+    }
     get recentStderr() {
         return this.stderrLines;
     }
@@ -87,15 +121,37 @@ export class DapConnection extends EventEmitter {
         this.buffer = Buffer.alloc(0);
         this.nextSeq = 1;
         this.eventHistory.length = 0;
+        this.lastTerminalEvent = undefined;
         this.reverseRequestHistory.length = 0;
         this.stderrLines.length = 0;
-        const child = spawn(options.command, options.args ?? [], {
-            cwd,
-            env: { ...process.env, ...(options.env ?? {}) },
-            stdio: ['pipe', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
+        this.startSettled = false;
+        this.startupWindow.length = 0;
+        // Windows raises EFTYPE when spawning a .mjs/.js file directly and
+        // POSIX does not guarantee the executable bit, so run JavaScript
+        // adapters through the current Node runtime instead.
+        let command = options.command;
+        let args = options.args ?? [];
+        if (isJavaScriptAdapterFile(command, cwd)) {
+            command = process.execPath;
+            args = [options.command, ...args];
+        }
+        let child;
+        try {
+            child = spawn(command, args, {
+                cwd,
+                env: { ...process.env, ...(options.env ?? {}) },
+                stdio: ['pipe', 'pipe', 'pipe'],
+                shell: false,
+                windowsHide: true,
+            });
+        }
+        catch (error) {
+            // Windows raises EFTYPE (bad exe format / wrong architecture)
+            // synchronously from spawn(); normalize it into a DapError like
+            // the asynchronous 'error' events below.
+            const hint = spawnFailureHint(error);
+            throw new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error });
+        }
         this.child = child;
         const isCurrentChild = () => this.child === child;
         child.stdout.on('data', (chunk) => {
@@ -109,11 +165,29 @@ export class DapConnection extends EventEmitter {
                 return;
             this.captureStderr(chunk);
         });
+        // Without this listener a broken stdout pipe raises an unhandled stream
+        // 'error' event and crashes the server; retire the transport instead.
+        child.stdout.on('error', (error) => {
+            if (!isCurrentChild())
+                return;
+            logger.warn('DAP adapter stdout error', { pid: child.pid, error });
+            this.failProtocol(new DapError(`DAP adapter stdout error: ${error.message}`, { cause: error }));
+        });
         child.stdin.on('error', (error) => {
             if (!isCurrentChild())
                 return;
             const dapError = new DapError(`DAP adapter stdin error: ${error.message}`, { cause: error });
             logger.warn('DAP adapter stdin error', { pid: child.pid, error: dapError });
+            this.rejectAll(dapError);
+            this.emit('adapterError', dapError);
+        });
+        // A stdin pipe that breaks while the adapter stays alive would otherwise
+        // let every later request time out individually; surface it once here.
+        child.stdin.on('close', () => {
+            if (!isCurrentChild())
+                return;
+            const dapError = new DapError('DAP adapter stdin closed unexpectedly');
+            logger.warn('DAP adapter stdin closed', { pid: child.pid });
             this.rejectAll(dapError);
             this.emit('adapterError', dapError);
         });
@@ -140,27 +214,73 @@ export class DapConnection extends EventEmitter {
             this.emit('adapterExit', { code, signal });
         });
         await new Promise((resolve, reject) => {
-            const onSpawn = () => {
-                cleanup();
-                logger.info('DAP adapter started', {
-                    pid: child.pid,
-                    command: options.command,
-                    ...(cwd ? { cwd } : {}),
-                });
-                resolve();
-            };
-            const onError = (error) => {
-                cleanup();
-                if (this.child === child)
-                    this.child = undefined;
-                reject(new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}`, { cause: error }));
-            };
+            let settled = false;
+            let confirmTimer;
             const cleanup = () => {
+                if (confirmTimer !== undefined)
+                    clearTimeout(confirmTimer);
                 child.off('spawn', onSpawn);
                 child.off('error', onError);
+                child.off('exit', onEarlyExit);
+            };
+            const settleWith = (act) => {
+                if (settled)
+                    return;
+                settled = true;
+                this.startSettled = true;
+                cleanup();
+                act();
+            };
+            const failStart = (message, cause) => {
+                settleWith(() => {
+                    if (this.child === child)
+                        this.child = undefined;
+                    reject(new DapError(`Failed to start DAP adapter '${options.command}': ${message}`, { cause }));
+                });
+            };
+            const onSpawn = () => {
+                if (settled)
+                    return;
+                // Confirm the child is still alive before resolving: a silent
+                // exec failure shows up as an immediate exit(127) one tick
+                // later, after 'spawn' has already fired.
+                confirmTimer = setTimeout(() => {
+                    if (settled)
+                        return;
+                    if (childHasExited(child)) {
+                        failStart(child.exitCode === 127
+                            ? 'the adapter exited immediately with code 127; it is not a valid executable for this platform'
+                            : `the adapter exited during startup (${child.signalCode !== null ? `signal ${String(child.signalCode)}` : `exit code ${String(child.exitCode)}`})`);
+                        return;
+                    }
+                    settleWith(() => {
+                        logger.info('DAP adapter started', {
+                            pid: child.pid,
+                            command: options.command,
+                            ...(cwd ? { cwd } : {}),
+                        });
+                        resolve();
+                    });
+                }, SPAWN_CONFIRM_WINDOW_MS);
+            };
+            const onEarlyExit = (code, signal) => {
+                if (settled)
+                    return;
+                if (code === 127) {
+                    failStart('the adapter exited immediately with code 127; it is not a valid executable for this platform');
+                }
+                else {
+                    const detail = signal !== null ? `signal ${signal}` : `exit code ${String(code)}`;
+                    failStart(`the adapter exited during startup (${detail})`);
+                }
+            };
+            const onError = (error) => {
+                const hint = spawnFailureHint(error);
+                failStart(`${error.message}${hint ? `. ${hint}` : ''}`, error);
             };
             child.once('spawn', onSpawn);
             child.once('error', onError);
+            child.once('exit', onEarlyExit);
         });
     }
     async stop() {
@@ -307,6 +427,31 @@ export class DapConnection extends EventEmitter {
             if (operation?.signal.aborted || signal?.aborted) {
                 onAbort();
                 return;
+            }
+            // Replay events emitted during the spawn-confirm window: they
+            // arrived before most callers register their listener, because
+            // start() only resolves once the child proved to stay alive.
+            if (this.startupWindow.length > 0) {
+                const buffered = [...this.startupWindow].reverse().find((record) => {
+                    if (record.event !== eventName)
+                        return false;
+                    const candidate = {
+                        seq: 0,
+                        type: 'event',
+                        event: record.event,
+                        ...(record.body === undefined ? {} : { body: record.body }),
+                    };
+                    return !predicate || predicate(candidate);
+                });
+                if (buffered) {
+                    handler({
+                        seq: 0,
+                        type: 'event',
+                        event: buffered.event,
+                        ...(buffered.body === undefined ? {} : { body: buffered.body }),
+                    });
+                    return;
+                }
             }
             if (includeRecent) {
                 const recent = [...this.eventHistory].reverse().find((record) => {
@@ -463,6 +608,7 @@ export class DapConnection extends EventEmitter {
                 throw new DapError('Invalid DAP event envelope.');
             const event = message;
             const record = {
+                seq: this.nextEventSeq++,
                 receivedAt: new Date().toISOString(),
                 event: event.event,
                 ...(event.body === undefined ? {} : { body: event.body }),
@@ -471,8 +617,22 @@ export class DapConnection extends EventEmitter {
             if (this.eventHistory.length > MAX_EVENT_HISTORY) {
                 this.eventHistory.splice(0, this.eventHistory.length - MAX_EVENT_HISTORY);
             }
+            if (event.event === 'exited' || event.event === 'terminated') {
+                const exitCode = event.body?.exitCode;
+                this.lastTerminalEvent = {
+                    seq: record.seq,
+                    event: event.event,
+                    ...(typeof exitCode === 'number' ? { exitCode } : {}),
+                };
+            }
             this.emit('event', event);
             this.emit(`event:${event.event}`, event);
+            if (!this.startSettled) {
+                this.startupWindow.push(record);
+                if (this.startupWindow.length > MAX_EVENT_HISTORY) {
+                    this.startupWindow.splice(0, this.startupWindow.length - MAX_EVENT_HISTORY);
+                }
+            }
             return;
         }
         if (message.type === 'request') {
@@ -488,8 +648,21 @@ export class DapConnection extends EventEmitter {
             if (this.reverseRequestHistory.length > 50) {
                 this.reverseRequestHistory.splice(0, this.reverseRequestHistory.length - 50);
             }
-            this.emit('reverseRequest', request);
-            this.sendUnsupportedReverseRequest(request);
+            // A broken reverse request must not retire the whole transport: a
+            // throwing listener or a failing response write is logged, and the
+            // connection keeps serving the remaining adapter messages.
+            try {
+                this.emit('reverseRequest', request);
+            }
+            catch (error) {
+                logger.warn('DAP reverse request listener failed', { command: request.command, error });
+            }
+            try {
+                this.sendUnsupportedReverseRequest(request);
+            }
+            catch (error) {
+                logger.warn('Failed to send the unsupported reverse request response', { command: request.command, error });
+            }
         }
     }
     sendUnsupportedReverseRequest(request) {

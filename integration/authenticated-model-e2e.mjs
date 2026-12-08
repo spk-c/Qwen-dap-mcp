@@ -1,11 +1,33 @@
 // Opt-in, paid model-driven MCP E2E. Never run in ordinary CI.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {eventsFrom, verifiedClaudeInvocation, verifiedCodexInvocation} from './mcp-e2e-trace.mjs';
+
+// npm installs .cmd/.bat shims on Windows and PATH can surface an extensionless
+// POSIX shim first; Node >= 20.12 refuses to spawn .cmd without a shell (EINVAL).
+// Resolve the shim's JS entry point and launch it with the current node binary.
+function resolveSpawn(binary) {
+  if (process.platform !== 'win32') return {file: binary, prefix: [], shell: false};
+  const where = spawnSync('where.exe', [binary], {encoding: 'utf8', windowsHide: true, timeout: 5000});
+  if (!where.error && where.status === 0) {
+    for (const line of where.stdout.split(/\r?\n/)) {
+      const shim = line.trim();
+      if (!/\.cmd$/i.test(shim)) continue;
+      try {
+        const entry = readFileSync(shim, 'utf8').match(/node_modules[\\/]([^"]+?\.js)/);
+        if (entry) return {file: process.execPath, prefix: [join(dirname(shim), 'node_modules', entry[1])], shell: false};
+      }
+      catch { /* fall through to the shim itself */ }
+      return {file: shim, prefix: [], shell: true};
+    }
+  }
+  return {file: binary, prefix: [], shell: false};
+}
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const server = join(root, 'dist', 'index.js');
@@ -13,8 +35,20 @@ const serverName = 'qwen-dap-mcp';
 const prompt = 'Call the qwen-dap-mcp debug_status MCP tool exactly once with empty arguments. Do not use Bash, shell, file edits, or any other tools. Summarize the returned status briefly. Do not claim success without calling the tool.';
 
 function runCli(binary, args, env, timeoutMs = 150000, cwd = root) {
+  const target = resolveSpawn(binary);
+  return runCliOnce(target.file, [...target.prefix, ...args], env, timeoutMs, cwd, target.shell).catch((error) => {
+    // Safety net: a .cmd shim without a parseable JS entry still fails to
+    // spawn directly (EINVAL); retry once through cmd.exe.
+    if (process.platform === 'win32' && (error.code === 'EINVAL' || error.code === 'ENOENT')) {
+      return runCliOnce(binary, args, env, timeoutMs, cwd, true);
+    }
+    throw error;
+  });
+}
+
+function runCliOnce(binary, args, env, timeoutMs, cwd, shell) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, {cwd, env, shell: false, windowsHide: true, stdio: ['ignore','pipe','pipe']});
+    const child = spawn(binary, args, {cwd, env, shell, windowsHide: true, stdio: ['ignore','pipe','pipe']});
     let stdout = '';
     let stderr = '';
     let exceeded = false;

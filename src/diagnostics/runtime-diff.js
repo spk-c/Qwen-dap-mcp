@@ -1,13 +1,6 @@
+import { normalizeDiagnosticPath } from './path-normalization.js';
 const ADDRESS_RE = /^(?:0x)?[0-9a-f]{6,}$/i;
 const NULL_RE = /^(?:0x)?0+$/i;
-function normalizeSourcePath(value) {
-    if (!value)
-        return undefined;
-    const normalized = value.replace(/\\/g, '/');
-    return /^[A-Za-z]:\//.test(normalized)
-        ? `${normalized[0]?.toLowerCase()}${normalized.slice(1)}`.toLowerCase()
-        : normalized;
-}
 function canonicalJson(value) {
     const visit = (input) => {
         if (Array.isArray(input))
@@ -29,7 +22,7 @@ function isAddressLike(value) {
 function frameIdentity(frame) {
     if (!frame)
         return undefined;
-    const sourcePath = normalizeSourcePath(frame.source?.path);
+    const sourcePath = normalizeDiagnosticPath(frame.source?.path);
     return {
         function: frame.name || '<unknown>',
         ...(sourcePath ? { sourcePath } : {}),
@@ -109,7 +102,7 @@ function diffVariables(baseline, candidate) {
     return keys.map((key) => diffVariable(key, left.get(key), right.get(key)));
 }
 function moduleKey(module) {
-    const path = normalizeSourcePath(module.path);
+    const path = normalizeDiagnosticPath(module.path);
     return path || module.name || String(module.id);
 }
 function diffModules(baseline, candidate) {

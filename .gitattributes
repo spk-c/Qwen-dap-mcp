@@ -1,2 +1,5 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Auto detect text files and perform LF normalization.
+# eol=lf keeps the checkout byte-identical to the tsc build output (the generated
+# JS mirrors in src/ and dist/ are written with LF), so `npm run build` no longer
+# reports pure line-ending churn as modified files.
+* text=auto eol=lf

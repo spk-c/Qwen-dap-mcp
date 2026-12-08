@@ -1,0 +1,424 @@
+{
+  "kind": "synthetic DAP frame parser only",
+  "generated_at": "2026-12-08T17:23:06.893Z",
+  "node": "v26.12.1",
+  "platform": "win32",
+  "git_sha": "942e188116d3c6f0c7a30b37d813c8122e78e5ec",
+  "iterations": 1000,
+  "repeats": 5,
+  "warmup_frames": 100,
+  "frame_timeout_budget_ms": 1,
+  "loads": [
+    {
+      "load": "small",
+      "payload_bytes": 256,
+      "repeats": 5,
+      "iterations_per_repeat": 1000,
+      "warmup_frames": 100,
+      "median": {
+        "p50_ms": 0.0021,
+        "p95_ms": 0.0027,
+        "p99_ms": 0.0043,
+        "frames_per_second": 431053.1,
+        "payload_mb_per_second": 105.24,
+        "cpu_ms_per_frame": 0,
+        "rss_delta_mb": 0.55,
+        "error_rate": 0,
+        "timeout_rate": 0
+      },
+      "runs": [
+        {
+          "run": 1,
+          "frames": 1000,
+          "p50_ms": 0.0024,
+          "p95_ms": 0.0053,
+          "p99_ms": 0.0092,
+          "frames_per_second": 292722.9,
+          "payload_mb_per_second": 71.47,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 2.27,
+          "peak_rss_mb": 60.9,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 2,
+          "frames": 1000,
+          "p50_ms": 0.0021,
+          "p95_ms": 0.0031,
+          "p99_ms": 0.0076,
+          "frames_per_second": 376477.7,
+          "payload_mb_per_second": 91.91,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 0.78,
+          "peak_rss_mb": 61.9,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 3,
+          "frames": 1000,
+          "p50_ms": 0.0021,
+          "p95_ms": 0.0027,
+          "p99_ms": 0.0043,
+          "frames_per_second": 431053.1,
+          "payload_mb_per_second": 105.24,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 0.55,
+          "peak_rss_mb": 62.4,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 4,
+          "frames": 1000,
+          "p50_ms": 0.002,
+          "p95_ms": 0.0026,
+          "p99_ms": 0.0037,
+          "frames_per_second": 443734.5,
+          "payload_mb_per_second": 108.33,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": -0.37,
+          "peak_rss_mb": 62,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 5,
+          "frames": 1000,
+          "p50_ms": 0.002,
+          "p95_ms": 0.0026,
+          "p99_ms": 0.0043,
+          "frames_per_second": 437790,
+          "payload_mb_per_second": 106.88,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 0.34,
+          "peak_rss_mb": 62.4,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        }
+      ]
+    },
+    {
+      "load": "medium",
+      "payload_bytes": 1024,
+      "repeats": 5,
+      "iterations_per_repeat": 1000,
+      "warmup_frames": 100,
+      "median": {
+        "p50_ms": 0.0022,
+        "p95_ms": 0.0033,
+        "p99_ms": 0.0049,
+        "frames_per_second": 367863.4,
+        "payload_mb_per_second": 359.24,
+        "cpu_ms_per_frame": 0,
+        "rss_delta_mb": 0.46,
+        "error_rate": 0,
+        "timeout_rate": 0
+      },
+      "runs": [
+        {
+          "run": 1,
+          "frames": 1000,
+          "p50_ms": 0.0022,
+          "p95_ms": 0.0033,
+          "p99_ms": 0.0049,
+          "frames_per_second": 367215,
+          "payload_mb_per_second": 358.61,
+          "cpu_ms_total": 16,
+          "cpu_ms_per_frame": 0.016,
+          "rss_delta_mb": 0.21,
+          "peak_rss_mb": 62.8,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 2,
+          "frames": 1000,
+          "p50_ms": 0.0022,
+          "p95_ms": 0.0036,
+          "p99_ms": 0.0061,
+          "frames_per_second": 367863.4,
+          "payload_mb_per_second": 359.24,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 2.96,
+          "peak_rss_mb": 65.8,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 3,
+          "frames": 1000,
+          "p50_ms": 0.0022,
+          "p95_ms": 0.0044,
+          "p99_ms": 0.0065,
+          "frames_per_second": 329142.3,
+          "payload_mb_per_second": 321.43,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 1.41,
+          "peak_rss_mb": 67.3,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 4,
+          "frames": 1000,
+          "p50_ms": 0.0021,
+          "p95_ms": 0.0029,
+          "p99_ms": 0.0048,
+          "frames_per_second": 411353.4,
+          "payload_mb_per_second": 401.71,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": 0.46,
+          "peak_rss_mb": 67.8,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 5,
+          "frames": 1000,
+          "p50_ms": 0.0021,
+          "p95_ms": 0.0028,
+          "p99_ms": 0.0039,
+          "frames_per_second": 426112.2,
+          "payload_mb_per_second": 416.13,
+          "cpu_ms_total": 0,
+          "cpu_ms_per_frame": 0,
+          "rss_delta_mb": -0.14,
+          "peak_rss_mb": 67.7,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        }
+      ]
+    },
+    {
+      "load": "large",
+      "payload_bytes": 16384,
+      "repeats": 5,
+      "iterations_per_repeat": 1000,
+      "warmup_frames": 100,
+      "median": {
+        "p50_ms": 0.0106,
+        "p95_ms": 0.0183,
+        "p99_ms": 0.0407,
+        "frames_per_second": 70886.8,
+        "payload_mb_per_second": 1107.61,
+        "cpu_ms_per_frame": 0.016,
+        "rss_delta_mb": 16.27,
+        "error_rate": 0,
+        "timeout_rate": 0
+      },
+      "runs": [
+        {
+          "run": 1,
+          "frames": 1000,
+          "p50_ms": 0.0113,
+          "p95_ms": 0.0183,
+          "p99_ms": 0.0328,
+          "frames_per_second": 70886.8,
+          "payload_mb_per_second": 1107.61,
+          "cpu_ms_total": 16,
+          "cpu_ms_per_frame": 0.016,
+          "rss_delta_mb": 22.41,
+          "peak_rss_mb": 90.2,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 2,
+          "frames": 1000,
+          "p50_ms": 0.0106,
+          "p95_ms": 0.0213,
+          "p99_ms": 0.043,
+          "frames_per_second": 70237.5,
+          "payload_mb_per_second": 1097.46,
+          "cpu_ms_total": 16,
+          "cpu_ms_per_frame": 0.016,
+          "rss_delta_mb": 16.27,
+          "peak_rss_mb": 106.7,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 3,
+          "frames": 1000,
+          "p50_ms": 0.0132,
+          "p95_ms": 0.0209,
+          "p99_ms": 0.0407,
+          "frames_per_second": 67842.1,
+          "payload_mb_per_second": 1060.03,
+          "cpu_ms_total": 15,
+          "cpu_ms_per_frame": 0.015,
+          "rss_delta_mb": 29.24,
+          "peak_rss_mb": 135.9,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 4,
+          "frames": 1000,
+          "p50_ms": 0.0098,
+          "p95_ms": 0.0166,
+          "p99_ms": 0.024,
+          "frames_per_second": 85955,
+          "payload_mb_per_second": 1343.05,
+          "cpu_ms_total": 15,
+          "cpu_ms_per_frame": 0.015,
+          "rss_delta_mb": 16.03,
+          "peak_rss_mb": 152.1,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        },
+        {
+          "run": 5,
+          "frames": 1000,
+          "p50_ms": 0.0091,
+          "p95_ms": 0.0139,
+          "p99_ms": 0.0607,
+          "frames_per_second": 89073.4,
+          "payload_mb_per_second": 1391.77,
+          "cpu_ms_total": 16,
+          "cpu_ms_per_frame": 0.016,
+          "rss_delta_mb": -13.75,
+          "peak_rss_mb": 138.4,
+          "error_count": 0,
+          "error_rate": 0,
+          "timeout_count": 0,
+          "timeout_rate": 0
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "baseline_sha": "c6e4cd528632062504d1b3c14c7ed742887bf262",
+    "regressions": [],
+    "loads": [
+      {
+        "load": "small",
+        "deltas": {
+          "p50_ms": {
+            "baseline": 0.0022,
+            "current": 0.0021,
+            "ratio": 0.9545
+          },
+          "p95_ms": {
+            "baseline": 0.0028,
+            "current": 0.0027,
+            "ratio": 0.9643
+          },
+          "p99_ms": {
+            "baseline": 0.0048,
+            "current": 0.0043,
+            "ratio": 0.8958
+          },
+          "frames_per_second": {
+            "baseline": 395116.4,
+            "current": 431053.1,
+            "ratio": 1.091
+          },
+          "cpu_ms_per_frame": {
+            "baseline": 0,
+            "current": 0,
+            "ratio": null
+          }
+        }
+      },
+      {
+        "load": "medium",
+        "deltas": {
+          "p50_ms": {
+            "baseline": 0.0022,
+            "current": 0.0022,
+            "ratio": 1
+          },
+          "p95_ms": {
+            "baseline": 0.0038,
+            "current": 0.0033,
+            "ratio": 0.8684
+          },
+          "p99_ms": {
+            "baseline": 0.0067,
+            "current": 0.0049,
+            "ratio": 0.7313
+          },
+          "frames_per_second": {
+            "baseline": 345841.3,
+            "current": 367863.4,
+            "ratio": 1.0637
+          },
+          "cpu_ms_per_frame": {
+            "baseline": 0,
+            "current": 0,
+            "ratio": null
+          }
+        }
+      },
+      {
+        "load": "large",
+        "deltas": {
+          "p50_ms": {
+            "baseline": 0.0108,
+            "current": 0.0106,
+            "ratio": 0.9815
+          },
+          "p95_ms": {
+            "baseline": 0.0199,
+            "current": 0.0183,
+            "ratio": 0.9196
+          },
+          "p99_ms": {
+            "baseline": 0.0501,
+            "current": 0.0407,
+            "ratio": 0.8124
+          },
+          "frames_per_second": {
+            "baseline": 66678.7,
+            "current": 70886.8,
+            "ratio": 1.0631
+          },
+          "cpu_ms_per_frame": {
+            "baseline": 0.016,
+            "current": 0.016,
+            "ratio": 1
+          }
+        }
+      }
+    ]
+  }
+}

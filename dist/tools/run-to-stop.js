@@ -3,9 +3,10 @@ import { DapError, DapTimeoutError } from '../dap/errors.js';
 import { LOCAL_TARGET_EXECUTION_ANNOTATIONS } from './tool-annotations.js';
 import { debugRunToStopOutputSchema, structuredResult } from './agent-output.js';
 const OUTCOME_EVENTS = new Set(['stopped', 'exited', 'terminated']);
-function createOutcomeWait(session, timeoutMs) {
+function createOutcomeWait(session) {
     let active = true;
     let resolvePromise;
+    let rejectPromise;
     let handler;
     let onAdapterExit;
     let onAdapterError;
@@ -21,6 +22,7 @@ function createOutcomeWait(session, timeoutMs) {
     };
     const promise = new Promise((resolve, reject) => {
         resolvePromise = resolve;
+        rejectPromise = reject;
         handler = (event) => {
             if (!OUTCOME_EVENTS.has(event.event))
                 return;
@@ -35,16 +37,22 @@ function createOutcomeWait(session, timeoutMs) {
             cleanup();
             reject(error instanceof Error ? error : new DapError('DAP adapter failed while waiting for stopped/exited/terminated.'));
         };
-        timer = setTimeout(() => {
-            cleanup();
-            reject(new DapTimeoutError('DAP stopped/exited/terminated event', timeoutMs));
-        }, timeoutMs);
         session.connection.on('event', handler);
         session.connection.on('adapterExit', onAdapterExit);
         session.connection.on('adapterError', onAdapterError);
     });
     return {
         promise,
+        // The countdown starts only once launch/attach succeeded, so a slow start
+        // is not reported as a missing stopped/exited/terminated event.
+        armTimer: (outcomeTimeoutMs) => {
+            if (!active || timer !== undefined)
+                return;
+            timer = setTimeout(() => {
+                cleanup();
+                rejectPromise(new DapTimeoutError('DAP stopped/exited/terminated event', outcomeTimeoutMs));
+            }, outcomeTimeoutMs);
+        },
         cancel: () => {
             if (!active)
                 return;
@@ -63,10 +71,9 @@ export async function runToStop(session, options) {
         }
         // Arm the event listener before launch/attach so an immediate stop or fast
         // process exit cannot race past the composite tool between DAP requests.
-        const outcomeWait = createOutcomeWait(session, timeoutMs);
-        // launch/attach may itself take longer than the outcome timer. Observe a
-        // possible early rejection immediately so Node never reports it as an
-        // unhandled rejection; the original promise is still awaited below.
+        const outcomeWait = createOutcomeWait(session);
+        // Observe a possible early rejection immediately so Node never reports it
+        // as an unhandled rejection; the original promise is still awaited below.
         void outcomeWait.promise.catch(() => undefined);
         let requestResult;
         try {
@@ -81,6 +88,7 @@ export async function runToStop(session, options) {
             await outcomeWait.promise.catch(() => undefined);
             throw error;
         }
+        outcomeWait.armTimer(timeoutMs);
         const event = await outcomeWait.promise;
         if (!event) {
             throw new DapError('The run-to-stop event wait was cancelled unexpectedly.');
@@ -117,7 +125,7 @@ export async function runToStop(session, options) {
 const jsonRecord = z.record(z.string(), z.unknown()).describe('Adapter-specific DAP launch or attach configuration.');
 const breakpointGroupSchema = z.object({
     source: z.string().min(1).describe('Absolute or adapter-resolvable source file path.'),
-    lines: z.array(z.number().int().positive()).min(1).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
+    lines: z.array(z.number().int().positive()).min(1).max(4096).describe('One or more 1-based source line numbers to replace as breakpoints for this source file.'),
 }).describe('Source file and line breakpoints applied before configuration completes.');
 const snapshotSchema = z.object({
     threadId: z.number().int().positive().optional().describe('Stopped thread to snapshot; omit to use the thread from the stopped event.'),
@@ -146,7 +154,7 @@ export function registerRunToStopTool(server, session) {
         inputSchema: z.object({
             request: z.enum(['launch', 'attach']).default('launch').describe('Choose launch to start a new target from configuration, or attach to connect to an existing authorized local target.'),
             configuration: jsonRecord,
-            breakpoints: z.array(breakpointGroupSchema).optional().describe('Optional source breakpoint groups configured before the debugger completes launch/attach setup.'),
+            breakpoints: z.array(breakpointGroupSchema).max(128).optional().describe('Optional source breakpoint groups configured before the debugger completes launch/attach setup.'),
             timeoutMs: z.number().int().min(1000).max(120000).default(30000).describe('Maximum milliseconds to wait for the first stopped, exited, or terminated event.'),
             snapshot: snapshotSchema.optional(),
         }),

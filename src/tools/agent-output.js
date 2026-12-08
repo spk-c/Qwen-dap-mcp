@@ -92,6 +92,11 @@ export const debugThisHangOutputSchema = z.object({
         trigger: z.string(),
     }).catchall(z.unknown()),
     evidence: z.array(z.unknown()).optional(),
+    threadEvidenceTruncation: z.object({
+        truncated: z.boolean(),
+        totalThreads: z.number().int().nonnegative(),
+        capturedThreads: z.number().int().nonnegative(),
+    }).catchall(z.unknown()).optional(),
     diagnosis: z.object({
         summary: z.string(),
         classification: z.enum(['deadlock-candidate', 'lock-contention', 'global-wait', 'io-wait', 'mixed-wait', 'no-deadlock-signal', 'unknown']),
@@ -147,6 +152,13 @@ export const debugOpenDumpOutputSchema = z.object({
     adapter: z.unknown(),
     capabilities: z.unknown(),
     attach: z.unknown(),
+    replacedSession: z.object({
+        adapterId: z.string(),
+        adapterRunning: z.boolean(),
+        initialized: z.boolean(),
+        wasPostmortem: z.boolean(),
+        note: z.string(),
+    }).optional(),
     snapshot: runtimeSnapshotOutputSchema,
     guidance: z.object({
         canInspect: z.array(z.string()),
@@ -254,9 +266,14 @@ export const debugCausalTraceOutputSchema = z.object({
     limitations: z.array(z.string()),
 }).catchall(z.unknown());
 export const debugProgressProbeOutputSchema = z.object({
-    classification: z.enum(['no-observed-progress', 'probable-busy-loop', 'same-frame-progress', 'forward-progress-observed']),
+    classification: z.enum(['no-observed-progress', 'probable-busy-loop', 'same-frame-progress', 'forward-progress-observed', 'target-exited', 'target-terminated', 'pause-failed']),
     samples: z.number().int().positive(),
     intervalMs: z.number().int().positive(),
+    terminalEvent: z.object({
+        event: z.enum(['exited', 'terminated']),
+        exitCode: z.number().optional(),
+    }).catchall(z.unknown()).optional(),
+    pauseFailure: z.string().optional(),
     captures: z.array(z.object({
         index: z.number().int().positive(),
         signature: z.object({ threadId: z.number().int(), frame: z.string(), source: z.string().optional(), line: z.number().int(), instruction: z.string().optional() }).catchall(z.unknown()),
@@ -363,7 +380,8 @@ export const debugThreadTimelineOutputSchema = z.object({
         evidenceKind: z.string(),
         limitations: z.array(z.string()),
     }).catchall(z.unknown()),
-    stopReason: z.enum(['sample-budget', 'target-exited', 'target-terminated', 'no-threads']),
+    stopReason: z.enum(['sample-budget', 'target-exited', 'target-terminated', 'no-threads', 'pause-failed']),
+    pauseFailure: z.string().optional(),
     completeSampleBudget: z.boolean(),
     status: sessionStatusOutputSchema,
 }).catchall(z.unknown());

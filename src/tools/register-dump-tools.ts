@@ -23,7 +23,7 @@ import { buildGdbDapCoreConfiguration, discoverGdbDap } from '../adapters/gdb-da
 import { buildLldbDapCoreConfiguration, discoverLldbDap } from '../adapters/lldb-dap.js';
 import { DapError } from '../dap/errors.js';
 import { logger } from '../logger.js';
-import { READ_ONLY_LOCAL_TOOL_ANNOTATIONS } from './tool-annotations.js';
+import { SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS } from './tool-annotations.js';
 import { debugOpenDumpOutputSchema, structuredResult } from './agent-output.js';
 export async function openDump(session: GuardedDapSession, options: DumpOpenArgs) {
     return session.runExclusiveLifecycle('open dump', async () => {
@@ -64,6 +64,18 @@ export async function openDump(session: GuardedDapSession, options: DumpOpenArgs
         }
         let adapterStarted = false;
         try {
+            // Capture the shared session state before start() resets it so the
+            // replacement is reported instead of happening silently.
+            const previousState = session.snapshot();
+            const replacedSession = previousState.adapterRunning || previousState.initialized || previousState.postmortem
+                ? {
+                    adapterId: previousState.adapterId ?? 'unknown',
+                    adapterRunning: previousState.adapterRunning === true,
+                    initialized: previousState.initialized === true,
+                    wasPostmortem: previousState.postmortem === true,
+                    note: 'The previously active shared DAP session was replaced by this postmortem adapter.',
+                }
+                : undefined;
             const capabilities = await session.start({
                 command: adapter.command,
                 ...('args' in adapter ? { args: adapter.args as string[] } : {}),
@@ -92,6 +104,7 @@ export async function openDump(session: GuardedDapSession, options: DumpOpenArgs
                 adapter,
                 capabilities,
                 attach,
+                ...(replacedSession ? { replacedSession } : {}),
                 snapshot,
                 guidance: {
                     canInspect: ['threads', 'stack', 'scopes', 'variables', 'registers', 'modules', 'memory', 'disassembly'],
@@ -137,8 +150,8 @@ function wrap<T>(handler: (args: T) => Promise<unknown> | unknown) {
 export function registerDumpTools(server: McpServer, session: GuardedDapSession): void {
     server.registerTool('debug_open_dump', {
         title: 'Open Native Crash Dump',
-        description: 'Open a local native core/minidump with CodeLLDB, upstream LLVM lldb-dap, or GNU GDB DAP and capture bounded postmortem evidence. Use this when the failure is already recorded and no target process should execute; use debug_run_to_stop or debug_this_crash for a live reproduction instead. The tool starts only the selected local debugger adapter, never launches or resumes the crashed program, treats the dump as read-only, and returns the initial stack/locals/registers plus optional modules and disassembly.',
-        annotations: READ_ONLY_LOCAL_TOOL_ANNOTATIONS,
+        description: 'Open a local native core/minidump with CodeLLDB, upstream LLVM lldb-dap, or GNU GDB DAP and capture bounded postmortem evidence. Use this when the failure is already recorded and no target process should execute; use debug_run_to_stop or debug_this_crash for a live reproduction instead. The tool starts only the selected local debugger adapter, never launches or resumes the crashed program, treats the dump as read-only, and returns the initial stack/locals/registers plus optional modules and disassembly. It replaces any previously active shared adapter session and reports the replaced session state in replacedSession.',
+        annotations: SESSION_MUTATING_LOCAL_TOOL_ANNOTATIONS,
         outputSchema: debugOpenDumpOutputSchema,
         inputSchema: z.object({
             dumpPath: z.string().min(1).describe('Absolute or local path to the native core/minidump file to inspect.'),

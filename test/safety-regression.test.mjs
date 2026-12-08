@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRemoteDebugHost, isLoopbackRemoteDebugHost, assertRemoteDebugHostAllowed, buildRemoteTcpEndpoint, parseRemoteTcpTarget } from '../src/remote-endpoint.js';
 import { normalizePostmortemSnapshot } from '../src/dap/postmortem-normalization.js';
+import { GuardedDapSession } from '../src/dap/guarded-session.js';
 import { assessSymbolHealth } from '../src/dap/symbol-health.js';
 import { normalizeEnvironmentOverrides, mergeEnvironment } from '../src/dap/environment.js';
 import { normalizeDiagnosticPath, diagnosticPathWithinRoot } from '../src/diagnostics/path-normalization.js';
@@ -73,6 +74,19 @@ test('postmortem classification handles other codes, absent evidence and existin
   assert.equal(normalizePostmortemSnapshot({ exception:{description:'access violation 0xc0000005'} }).exception.description, 'access violation 0xc0000005');
 });
 
+test('postmortem guard covers the evaluate and breakpoint families', async () => {
+  const session = new GuardedDapSession();
+  session.markPostmortem();
+  await assert.rejects(() => session.evaluate('count'), /postmortem crash-dump session/);
+  await assert.rejects(() => session.setBreakpoints('/project/a.cpp', [12]), /postmortem crash-dump session/);
+  await assert.rejects(() => session.setSourceBreakpoints('/project/a.cpp', [{ line: 12 }]), /postmortem crash-dump session/);
+  await assert.rejects(() => session.setFunctionBreakpoints([]), /postmortem crash-dump session/);
+  await assert.rejects(() => session.setInstructionBreakpoints([]), /postmortem crash-dump session/);
+  await assert.rejects(() => session.setExceptionBreakpoints([]), /postmortem crash-dump session/);
+  const live = new GuardedDapSession();
+  await assert.rejects(() => live.setBreakpoints('/project/a.cpp', [12]), (error) => !/postmortem/.test(error.message));
+});
+
 test('symbol health distinguishes no evidence, poor, partial, good and explicit missing', () => {
   assert.equal(assessSymbolHealth([], undefined).status, 'unknown');
   assert.equal(assessSymbolHealth([{name:'??', line:0}], undefined).status, 'poor');
@@ -107,6 +121,18 @@ test('diagnostic path normalization keeps POSIX case and scopes Windows roots sa
   assert.equal(diagnosticPathWithinRoot('/project/a', '/project'), true);
   assert.equal(diagnosticPathWithinRoot('/project-sibling/a', '/project'), false);
   assert.equal(diagnosticPathWithinRoot('/Project/a', '/project'), false);
+});
+
+test('diagnostic containment resolves dot segments before the prefix check', () => {
+  assert.equal(diagnosticPathWithinRoot('c:/proj/sub/../../evil.dll', 'c:/proj'), false);
+  assert.equal(diagnosticPathWithinRoot('c:/proj/sub/../inner.dll', 'c:/proj'), true);
+  assert.equal(diagnosticPathWithinRoot('C:\\proj\\sub\\..\\..\\evil.dll', 'c:/proj'), false);
+  assert.equal(diagnosticPathWithinRoot('/project/sub/../../evil.dll', '/project'), false);
+  assert.equal(diagnosticPathWithinRoot('/project/a/./b.cpp', '/project'), true);
+  assert.equal(diagnosticPathWithinRoot('/project/', '/project'), true);
+  assert.equal(diagnosticPathWithinRoot('//server/share/a/b.txt', '//server/share'), true);
+  assert.equal(diagnosticPathWithinRoot('//server/share/../../etc/passwd', '//server/share'), false);
+  assert.equal(diagnosticPathWithinRoot('/project', '/project'), true);
 });
 
 test('operation context nests deadlines and isolates async execution', async () => {

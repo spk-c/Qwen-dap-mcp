@@ -103,7 +103,7 @@ export function discoverLldbDap(options = {}) {
         if (candidate)
             return { command: candidate, source: 'xcrun', searched };
     }
-    throw new Error(`lldb-dap was not found. Install LLDB, set LLDB_DAP_PATH/LLVM_HOME, or pass adapterPath. Searched: ${searched.join(', ')}`);
+    throw new DapError(`lldb-dap was not found. Install LLDB, set LLDB_DAP_PATH/LLVM_HOME, or pass adapterPath. Searched: ${searched.join(', ')}`);
 }
 export function buildLldbDapLaunchConfiguration(options) {
     const program = resolveExistingFile(options.program, 'Program executable');
