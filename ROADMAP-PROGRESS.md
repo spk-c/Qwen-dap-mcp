@@ -507,3 +507,30 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** `DEBUG_SESSION_CONTROL_ANNOTATIONS` und `LOCAL_TARGET_EXECUTION_ANNOTATIONS` haben identische Werte — die Referenz-Gleichheit im Matrix-Test erzwingt die Konventions-Treue auch künftig (ein versehentlicher Konstanten-Wechsel fällt rot auf). Die konservative `SESSION_TEARDOWN`-Annotation für `debug_sessions` markiert `list`/`create` als destructiv/non-idempotent (Hosts prompten für jeden Action-Typ) — bewusst in der sicheren Richtung gewählt und in der Beschreibung klassifiziert; eine spätere optionale Trennung (z. B. read-only-List-Twin) bliebe kompatibel möglich.
 
 ---
+
+### P2.04 — F-30/F-47 Diagnosequalität
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (beide Audit-IDs CONFIRMED, durch rote Tests belegt):**
+  - **F-30 (`src/dap/postmortem-normalization.ts`):** Der Exception-Spread `{ ...snapshot.exception, description }` lief bedingungslos für jeden truthy-Wert. Ein Roh-String-Exception (ältere Adapter-Formate) corruptete zu `{0:'r', 1:'a', …, description}` — ein Zeichen-Spread statt strukturierter Normalisierung; eine Number (z. B. `5`) spreadete zu einem leeren `{description}`-Objekt und verlor den Wert stillschweigend.
+  - **F-47 Teil 1 (`src/diagnostics/analyze-snapshot.ts`):** `suspiciousValues` wurde mit einem einzigen Total-Cap von 16 befüllt, zuerst Locals, dann Register — ein locals-lastiger Frame (≥ 16 suspicious Locals) ließ die Register-Erkennung komplett verhungern (Rote-Test: 20 Null-Locals + 10 Null-Register → 16 Locals, **0 Register**).
+  - **F-47 Teil 2 (`src/diagnostics/analyze-snapshot.ts`):** `buildHypotheses` erzeugte für Nicht-Crash-Stops (breakpoint/entry/pause/step/signal/unknown) eine **leere** Hypothesen-Liste — der Agent erhielt keine Diagnose-Hinweise, obwohl der Stop-Grund (z. B. Breakpoint-Treffer) eindeutig informationsträger war.
+- **Fix:**
+  - **F-30:** Exception-Spread jetzt typbewusst: Records werden wie bisher per `isRecord()`-Guard gespreadet + Hint angehängt; Roh-Strings werden zu `{ description: <Text + Hint> }` normalisiert (Originaltext bleibt erhalten, Crash-Familien-Hint wird angehängt); alle anderen Werte (`null`/`undefined`/Number/Array) bleiben unangetastet — kein `{0: …}`-Spread, kein stiller Wertverlust. Der bestehende Record-Pfad bleibt idempotent (zweiter Durchlauf unverändert).
+  - **F-47 Teil 1:** Budget-Split `SUSPICIOUS_LOCAL_BUDGET = 8` / `SUSPICIOUS_TOTAL_BUDGET = 16` — `scan()` erhält ein `limit`-Parameter; Locals-Scan cappt bei 8, der Register-Scan füllt bis zum Total-Cap 16. Register erhalten damit garantiert bis zu 8 suspicious-Werte, egal wie locals-lastig der Frame ist; der Total-Cap bleibt erhalten.
+  - **F-47 Teil 2:** Neuer `kind: 'non-crash-stop'`-Hypothesen-Block vor dem Crash-Fallback: wenn keine Crash-Hypothese entsteht und `crashLikely` false ist, wird die tatsächliche Stop-Ursache gemeldet (Evidence `Stop reason: <reason>`), kategorien-passender Titel (`breakpoint`/`entry`/`pause`/`step`/`signal`) und category-appropriate suggested checks; unbekannte Stop-Gründe werden explizit als `unrecognized` markiert. Leere Listen für Nicht-Crash-Stops entfallen.
+- **Tests (6 neu in `test/diagnosis-quality-regression.test.mjs`, rote Phase 5/6 fail verifiziert, grüne Phase 6/6 pass):**
+  - F-30 String-Exception → strukturiertes `{description}`, kein `'0' in exception` (Zeichen-Spread), Originaltext erhalten, Hint angehängt.
+  - F-30 Number-Exception → Wert unverändert erhalten (rot: alt lieferte `{description: 'access violation'}` und verlor `5`).
+  - F-30 Record-Exception → Spread-und-Hint-Verhalten bleibt + Idempotenz (grüner Anker-Test).
+  - F-47 Budget: 20 Null-Locals + 10 Null-Register → exakt 8 Locals + 8 Register = 16 Total (rot: 16 Locals, 0 Register).
+  - F-47 Breakpoint-Stop → `kind: 'non-crash-stop'`, Titel matcht `/breakpoint/i`, Evidence enthält `Stop reason: breakpoint` (rot: leere Liste).
+  - F-47 Unbekannter Stop-Grund (`gizmo`) → `category: 'unknown'`, Titel matcht `/unrecognized/i`, Evidence enthält `Stop reason: gizmo` (rot: `hypotheses[0]` undefined).
+- **Betroffene Dateien:** `src/dap/postmortem-normalization.ts`, `src/diagnostics/analyze-snapshot.ts` (+ generierte Spiegel `src/*.js`, `dist/*.js`), neu `test/diagnosis-quality-regression.test.mjs`
+- **Commit:** `ff6ae55` `fix(diagnostics): normalize postmortem exceptions safely and report non-crash stop reasons`
+- **Testkommando/Ergebnis:** `node --test test/diagnosis-quality-regression.test.mjs` → rot **5/6 fail** (Record-Test grün als Anker), nach Build **6/6 pass**; `npm run check` → **333 Tests, 324 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 41 Links OK; check:package v0.19.4, 52 Module
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Der Non-Crash-Block ist bewusst konservativ (nur Stop-Grund + generische Checks, keine Rate-Aussagen) — keine erfundene Ursache. Der Budget-Split verschiebt suspicious-Werte bei locals-lastigen Frames hin zu Register-Evidenz (bewusste Priorität: Register sind bei Pointer-Fehlern die tragfähigere Evidenz); der Total-Cap von 16 bleibt. `non-crash-stop` ist ein neuer Hypothesen-`kind`-Wert — Clients, die `kind` hart parsen, sollten unbekannte Werte tolerieren (keine Breaking-Änderung an bestehenden Feldern).
+
+---
