@@ -450,3 +450,30 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der F-35-Fallback-Zweig (`\bgdb[^\d]*(\d+)`) greift nur noch, wenn keine kanonische Banner-Form erkannt wird — Package-Präfixe ohne Klammer-Banner (rein hypothetisch) könnten weiterhin die Präfix-Version wählen; durch den Banner-Präfix-Test abgesichert. `assertGdbDapVersionSupported` ist jetzt öffentliche API (exportiert) — Semantik stabil durch Tests verankert.
 
 ---
+
+### P2.02 — F-20/F-25/F-27/F-28 Evidence/Doku
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (alle vier Audit-IDs CONFIRMED, vor dem Fix reproduziert — rote Phase 5/5 fail):**
+  - **F-20 (`src/evidence-bundle.ts:118`):** SARIF `informationUri` verwies auf `SLP-DEV1/qwen-dap-mcp` (Original-Repo) statt des Maintained-Forks `spk-c/Qwen-dap-mcp` (konsistent mit `package.json` `repository`/`homepage`/`bugs`).
+  - **F-25 (`src/evidence-bundle.ts` `jsonSize`):** `JSON.stringify` warf `TypeError` bei BigInt-Werten (`Do not know how to serialize a BigInt`) — z. B. Adress-/Zählerwerte aus Snapshots. Zyklische Referenzen wurden zwar vom Export-Pfad über `assertBoundedJsonDepth` typisiert abgewiesen (`/circular/`-DapError), aber `renderEvidenceMarkdown` (exportiert, direkt aufrufbar) lief in einen rohen `TypeError` bei Zyklen.
+  - **F-27 (`.gitignore`):** `*.sarif` matchte nur das Suffix `.sarif`; die gültigen Export-Suffixe `.qwen-dap.sarif.json` (von `writableTarget` akzeptiert) und damit generierte SARIF-JSON-Dateien erschienen untracked im Working Tree.
+  - **F-28 (Doku-Modulzahl):** Vier aktuelle Dokumentationsquellen behaupteten „51 runtime modules“ — tatsächlich erzwingen `scripts/build.mjs:37` und `scripts/check-type-coverage.mjs:20` bereits **52** (per `dir /s /b src\*.ts | find /c` verifiziert: 52). Betroffen: `README.md:317`, `docs/README.md:3`, `docs/typescript-migration.md:13`, `CONTRIBUTING.md:3`. Historische Erwähnungen (CHANGELOG „Historical development tooling updates“, `docs/bug-audit-2026-11-04.md`) blieben stehen — sie beschreiben den damaligen Stand korrekt.
+- **Fix:**
+  - **F-25:** Gemeinsamer Replacer-Helfer `stringifyEvidence(value, space?)` in `evidence-bundle.ts`: BigInt → dezimale String-Darstellung (konsistent zur Logger-`normalizeLogValue`-Konvention), wiederholte Referenzen → `'[Circular]'`-Marker. Alle drei Stringify-Stellen (`jsonSize`, `renderEvidenceMarkdown`, `exportEvidenceBundle`) nutzen den Helfer; die typisierte Zyklus-Abweisung im Export-Pfad (`assertBoundedJsonDepth` → DapError) bleibt unverändert vorgeschaltet — Exporte enthalten damit niemals stillschweigend `[Circular]`, nur der direkte Markdown-Renderer marksiert Zyklen kontrolliert.
+  - **F-20:** `informationUri` → `https://github.com/spk-c/Qwen-dap-mcp`.
+  - **F-27:** `.gitignore` erhält `*.qwen-dap.sarif.json` direkt neben `*.qwen-dap.json`/`*.qwen-dap.md`.
+  - **F-28:** Vier Dokumentationsquellen auf 52 runtime modules aktualisiert; Test prüft die exakten neuen Formulierungen und die Abwesenheit von „51 runtime modules“.
+- **Tests (5 neu in `test/evidence-import.test.mjs`, rote Phase 5/5 fail verifiziert, grüne Phase 10/10 pass):**
+  - F-20: `buildSarif` informationUri exakt auf Fork-URL.
+  - F-25: BigInt-Export (`9007199254740993n`/`2n`) → valides JSON mit String-Darstellung, Import-Roundtrip; `renderEvidenceMarkdown` mit BigInt → `"big": "5"`; direktes Markdown-Rendering mit zyklischem Objekt → `'[Circular]'` ohne Throw.
+  - F-27: `.gitignore` enthält die Zeile `*.qwen-dap.sarif.json` (exakte Zeilen-Mitgliedschaft).
+  - F-28: Vier Doku-Dateien enthalten ihre exakte 52er-Formulierung und kein „51 runtime modules“.
+- **Betroffene Dateien:** `src/evidence-bundle.ts` (+ Spiegel `src/evidence-bundle.js`, `dist/evidence-bundle.js`), `.gitignore`, `README.md`, `docs/README.md`, `docs/typescript-migration.md`, `CONTRIBUTING.md`, `test/evidence-import.test.mjs`
+- **Commit:** `62780f5` `fix(evidence): serialize BigInt/circular payloads safely and sync fork URI, ignore rules and module counts`
+- **Testkommando/Ergebnis:** `node --test test/evidence-import.test.mjs` → rot 5/5 fail, nach Fix **10/10 pass**; `npm run check` → **320 Tests, 311 pass, 0 fail, 9 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs/check:package grün (README-Links unverändert)
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** `stringifyEvidence`-Replacer markiert auch geteilte (nicht zyklische) Referenzen mit `[Circular]` — konservative Kontrolle ohne Datenverlust für Evidence-Zwecke; der Export-Pfad rejectet Zyklen ohnehin vorher typisiert. `[Circular]`-Marker taucht nur beim direkten Markdown-Rendering auf. Historische Doku-Zahlen (CHANGELOG/Audit-2026-11-04) bewusst nicht angefasst.
+
+---
