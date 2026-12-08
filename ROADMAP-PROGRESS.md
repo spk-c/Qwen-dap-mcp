@@ -166,3 +166,36 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** F-36/F-40/F-44/F-46 sind SUSPECTED — vor Fix zuerst reproduzieren (Roadmap-Vorgabe), nicht blind patchen.
 
 ---
+
+## P1 — Korrektheit, Sicherheit und Lebenszyklus
+
+### P1.01 — F-9 Dump-Modus korrekt aufräumen
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `mode='dump'` in `src/tools/agent-diagnostics.ts` rief `openDump` + `diagnoseSnapshot` ohne Ownership-Wrapper auf; wirft die Diagnose nach erfolgreichem Open, blieb der Postmortem-Adapter offen (`resetCalls=0` im roten Test). `openDump` bereinigt seinen eigenen Adapter intern bereits (`adapterStarted`-Flag).
+- **Fix:** Dump-Branch mit `dumpOpened`-Flag + try/catch + `resetOwnedSessionAfterFailure` (Muster derSibling-Branches gdb/lldb-dap/codelldb); genau ein Reset pro fehlgeschlagenem Call, Cleanup-Fehler verdecken den Originalfehler nicht.
+- **Betroffene Dateien:** `src/tools/agent-diagnostics.ts` (+ generierte Spiegel), `test/agent-diagnostics-regression.test.mjs` (neu, 5 Tests)
+- **Commit:** `37777f4` `fix(tools): reset the owned dump session when crash diagnosis fails after open`
+- **Testkommando/Ergebnis:** `node --test test/agent-diagnostics-regression.test.mjs` → 5/5 pass (vorher 2/5, rot bestätigt); `npm run check` → **239 Tests, 233 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** Fault-Injection (leerer Stack → Diagnosefehler), Timeout-/Abbruch-Pfad (attach-Rejection), Doppeldisconnect (zwei Aufrufe = genau zwei Resets), Cleanup-Fehler, Validierungsfehler vor Adapterstart
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** keine; kein verwaister Adapter, keine fremde Session beendet.
+
+### P1.02 — F-16 Instruktionszuordnung und UNC
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund bestätigt:** `currentInstruction` wählte die „nächste" Instruktion nur per absoluter Distanz (auch nach-IP-Instruktionen ohne Spannenbeleg) und meldete keine Zuordnungsqualität; `portableDirname` verlor UNC-Roots auf POSIX-Hosts (`path.dirname` behandelt `\\server\share\app.exe` als einen Filename).
+- **Fix:**
+  - `currentInstruction` liefert jetzt `{ instruction, match }` mit expliziter Qualität: `exact-address` (Adresse == IP), `address-span` (IP liegt in belegter `instructionBytes`-Spanne; ungerade/fehlende Bytes beweisen nie Coverage), `nearest-address` (Lücke; bei Gleichstand wird die Instruktion bei/vor der IP bevorzugt), `unverified` (IP fehlt/unparsbar → keine erfundene Crash-Instruktion).
+  - `analyzeInstructionOperands` gibt das neue optionale Feld `instructionMatch` aus (kompatible Vertragserweiterung).
+  - `portableDirname` nutzt `path.win32.dirname` für alle Backslash-Pfade (Drive + UNC) auf jedem Host; UNC-Root und Source-Mapping normalisieren über den gemeinsamen `normalizeDiagnosticPath` (F-15) zusammen.
+- **Betroffene Dateien:** `src/diagnostics/intelligent-diagnosis.ts` (+ Spiegel), `test/intelligent-diagnosis-regression.test.mjs` (+7 Tests)
+- **Commit:** `e86e17c` `fix(diagnostics): prove instruction assignment by address span and keep UNC roots portable`
+- **Testkommando/Ergebnis:** `node --test test/intelligent-diagnosis-regression.test.mjs` → 26/26 pass (vorher 7 rot); `npm run check` → **246 Tests, 240 pass, 0 fail, 6 skip**, Exit 0
+- **Testabdeckung:** exakte IP, Spannen-Coverage, Lücke mit Tie-Break, fehlende/unparsbare IP, ASLR-64-Bit-Adressen, ungerade instructionBytes, UNC-Root-Inferenz (Windows-Guard; POSIX-Verhalten durch explizites `path.win32` abgesichert)
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** `instructionMatch` ist neues optionales Output-Feld — Clients sehen es erst nach Upgrade; keine Breaking-Änderung.
+
+---
