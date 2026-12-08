@@ -965,3 +965,25 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** LLDB-Remote-Verhalten variiert nach LLVM-Version (dokumentiert in `docs/lldb-dap.md`; Unit-Beleg für den validierten Host/Port-Builder, kein LLDB-Remote-E2E in CI — bewusst, da runnerseitig nicht stabil reproduzierbar). GDB-Remote-E2E deckt nur gdbserver-Loopback ab; echte Netzwerk-Hosts bleiben manuell.
 
 ---
+
+### P3.11 — Token- und Ausgabe-Budget
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** `src/tools/agent-output.ts`, snapshots, hang/trace/report: deterministische Größenlimits, Priorisierung wichtiger Frames/Threads, Truncation-/Omission-Metadaten, keine stille Entfernung entscheidender Evidenz. Vergleich gleicher Fixtures: JSON-Bytes (optional tatsächliche Modell-Token), Diagnoseerfolg. DoD: bestehende Schemas kompatibel; keine schlechtere Ground-Truth-Qualität.
+- **Befund:** Die Budget-Verträge waren implementiert, aber als direkte Regressionstests fehlten: (1) `readMemory`/`disassemble` hatten keine Grenzwert-Tests mit Positivkontrolle (Limits durchlassen Supported-Requests statt alles abzulehnen), (2) der Crash-Report-Tail war nie gegen byte-identische Serialisierung, Stabilität des Fingerprints und Erhalt entscheidender Evidenz innerhalb des Fensters verankert, (3) Fixture-Determinismus über zweiSession-Läufe war nicht bewiesen.
+- **Neue Regressionssuite `test/output-budget-regression.test.mjs` (4 Tests, alle pass):**
+  1. **readMemory-1-MiB-Grenze:** `count` 0/−8/1.5/1048577 abgelehnt (`/count must be a safe integer between 1 and 1048576/`), Offset-Grenze −2147483648 abgelehnt; Positivkontrolle: `count=1048576` erreicht den Adapter und liefert Daten zurück.
+  2. **disassemble-10k-Grenze:** `instructionCount` 0/−1/1.5/10001 abgelehnt (`/instructionCount must be a safe integer between 1 and 10000/`); Positivkontrolle: 10000 Instruktionen passen unverändert durch.
+  3. **Fixture-Determinismus:** zwei Läufe derselben Fixture serialisieren byte-identisch (`JSON.stringify`-Gleichheit + `Buffer.byteLength`-Gleichheit) und parsen über `AGENT_OUTPUT_SCHEMAS.debug_snapshot.parse` (Schema-Kompatibilität erhalten).
+  4. **Crash-Tail-Grenze + entscheidende Evidenz:** `outputTail` exakt 60 Zeilen (30 stderr + 30 output); älteste erhaltene Zeile `stderr-70`, `stderr-69` am Limit verworfen; die ASan-Zeile innerhalb des Fensters überlebt an Position 29 und hält die Sanitizer-Korrelation (`asan`-Finding) lebendig — keine stille Entfernung entscheidender Evidenz; Fingerprint stabil über identische Inputs; Report serialisiert identisch; die Null-Pointer-Ground-Truth-Fixture liefert weiterhin eine Hypothese (keine schlechtere Ground-Truth-Qualität).
+- **Bestehende Anchors (verifiziert, unverändert):** `src/dap/session.ts:29-31` (Bounds 1 MiB / 10k / 200 Levels), `test/transport-abort-regression.test.mjs:102-112` (Event-History cap 200, Reverse-Request-History cap 50), `test/dap-stdio.test.mjs` (Levels 1..200 gültig; 0/−1/1.5/201/1e9 abgelehnt), `src/tools/advanced-runtime.ts:173-175` (Tail-Konstruktion stderr 30 + output 30, cap 60), `src/tools/agent-output.ts:95,196,385` (threadEvidenceTruncation, differentialEvidenceBudget, completeSampleBudget), `test/runtime-workflows-regression.test.mjs:116-118` (F-38-Truncation-Metadaten truncated/totalThreads/capturedThreads).
+- **Fixture-Vergleich (roadmap-Kriterien):** JSON-Bytes — byte-identisch über gleiche Fixtures (Test 3); tatsächliche Modell-Token — bewusst nicht gemessen (roadmap: optional; JSON-Bytes sind die deterministische Größenmetrik, kein Tokenizer im Loop); Diagnoseerfolg — Hypothese + Sanitizer-Evidenz bleiben innerhalb des begrenzten Tails erhalten (Test 4); MCP-Aufrufzahl — kein eigener Zähler in `src/` verankert, siehe offene Risiken.
+- **Neue Fixture:** `fixtures/fake-dap-adapter-disassemble.mjs` — deterministischer DAP-Adapter mit `supportsReadMemoryRequest` + `supportsDisassembleRequest`; disassemble antwortet mit `instructionCount` nops, readMemory mit deterministischem Payload (Modell nach `fake-dap-adapter-memory.mjs`).
+- **Betroffene Dateien:** neu `fixtures/fake-dap-adapter-disassemble.mjs`, neu `test/output-budget-regression.test.mjs`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`test(tools): pin output budget bounds and deterministic evidence bytes`)
+- **Testkommando/Ergebnis:** `node --test test/output-budget-regression.test.mjs` → 4/4 pass (erst Rot: Fixture ersetzt stderr-Index 99 durch die ASan-Zeile, daher korrekt `AddressSanitizer` an Position 29 statt `stderr-99` erwartet); `npm run check` → **397 Tests, 387 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 43 Links OK; check:package v0.19.4.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** MCP-Aufrufzahl ist in `src/` nicht als eigener Zähler verankert (grep: kein `callCount`/`toolCallCount`); die Kriteriumsprüfung erfolgt induktively über die Tool-Registrierungs- und Workflow-Tests. Modell-Token-Budget bleibt ein JSON-Byte-Proxy, solange kein Tokenizer im Repo lebt.
+
+---
