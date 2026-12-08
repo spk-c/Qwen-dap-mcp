@@ -5,12 +5,16 @@ const serverName = 'qwen-dap-mcp';
 
 export function eventsFrom(stdout) {
   return stdout.split(/\r?\n/).filter(Boolean).flatMap(line => {
-    try {return [JSON.parse(line)];} catch {return [];}
+    try {
+      const parsed = JSON.parse(line);
+      // Qwen CLI --output-format json emits one JSON array; Claude/Codex emit JSONL.
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch {return [];}
   });
 }
-const expectedClaudeTool = `mcp__${serverName}__${tool}`;
 
-export function verifiedClaudeInvocation(events) {
+export function verifiedClaudeInvocation(events, tool = 'debug_status') {
+  const expectedClaudeTool = `mcp__${serverName}__${tool}`;
   const ids = new Set();
   const successes = new Set();
   for (const event of events) {
@@ -28,6 +32,58 @@ export function verifiedClaudeInvocation(events) {
     }
   }
   return [...ids].some(id => successes.has(id));
+}
+
+// Qwen Code CLI headless traces: MCP tools appear either directly
+// (name = mcp__<server>__<tool>) or through the deferred tool bridge
+// (name = tool_call, input.name = mcp__<server>__<tool>). Both count.
+export function verifiedQwenMcpInvocation(events, tool = 'debug_status') {
+  const expected = `mcp__${serverName}__${tool}`;
+  const ids = new Set();
+  const successes = new Set();
+  for (const event of events) {
+    if (event.type === 'assistant') {
+      for (const part of event.message?.content ?? []) {
+        if (part.type !== 'tool_use' || typeof part.id !== 'string') continue;
+        const invoked = part.name === expected
+          || (part.name === 'tool_call' && part.input?.name === expected);
+        if (invoked) ids.add(part.id);
+      }
+    }
+    if (event.type === 'user') {
+      for (const part of event.message?.content ?? []) {
+        if (part.type === 'tool_result' && part.is_error !== true && part.content != null && typeof part.tool_use_id === 'string') {
+          successes.add(part.tool_use_id);
+        }
+      }
+    }
+  }
+  return [...ids].some(id => successes.has(id));
+}
+
+// Crash diagnosis evidence: the successful debug_this_crash result must carry
+// the faulting function and a structured fault location — model prose alone
+// never counts.
+export function verifiedCrashDiagnosis(events, tool = 'debug_this_crash') {
+  const expected = `mcp__${serverName}__${tool}`;
+  const ids = new Set();
+  for (const event of events) {
+    if (event.type !== 'assistant') continue;
+    for (const part of event.message?.content ?? []) {
+      if (part.type !== 'tool_use' || typeof part.id !== 'string') continue;
+      if (part.name === expected || (part.name === 'tool_call' && part.input?.name === expected)) ids.add(part.id);
+    }
+  }
+  for (const event of events) {
+    if (event.type !== 'user') continue;
+    for (const part of event.message?.content ?? []) {
+      if (part.type !== 'tool_result' || !ids.has(part.tool_use_id)) continue;
+      if (part.is_error === true || part.content == null) continue;
+      const text = typeof part.content === 'string' ? part.content : JSON.stringify(part.content);
+      if (/crash_marker/i.test(text) && /faultLocation/i.test(text)) return true;
+    }
+  }
+  return false;
 }
 
 export function verifiedCodexInvocation(events) {
