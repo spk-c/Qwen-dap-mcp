@@ -338,7 +338,8 @@ export async function captureAllThreadHangEvidence(session, captureOptions = {},
     const framesWithVariables = captureOptions.framesWithVariables ?? 2;
     const captureTimeoutMs = captureOptions.captureTimeoutMs ?? 30_000;
     const deadline = Date.now() + captureTimeoutMs;
-    const threads = (await withCaptureDeadline(deadline, 'thread enumeration', () => session.threads())).slice(0, maxThreads);
+    const allThreads = await withCaptureDeadline(deadline, 'thread enumeration', () => session.threads());
+    const threads = allThreads.slice(0, maxThreads);
     const output = [];
     let captureDeadlineExpired = false;
     for (const thread of threads) {
@@ -405,13 +406,23 @@ export async function captureAllThreadHangEvidence(session, captureOptions = {},
             ...(collectionErrors.length === 0 ? {} : { collectionErrors }),
         });
     }
-    return output;
+    return {
+        threads: output,
+        truncated: allThreads.length > threads.length,
+        totalThreads: allThreads.length,
+        capturedThreads: threads.length,
+    };
 }
 async function captureAndAnalyze(session, captureOptions, analysisOptions) {
-    const evidence = await captureAllThreadHangEvidence(session, captureOptions, analysisOptions);
+    const capture = await captureAllThreadHangEvidence(session, captureOptions, analysisOptions);
     return {
-        evidence,
-        diagnosis: analyzeHang(evidence, analysisOptions),
+        evidence: capture.threads,
+        threadEvidenceTruncation: {
+            truncated: capture.truncated,
+            totalThreads: capture.totalThreads,
+            capturedThreads: capture.capturedThreads,
+        },
+        diagnosis: analyzeHang(capture.threads, analysisOptions),
     };
 }
 async function resetOwnedSessionAfterFailure(session, error) {
@@ -530,7 +541,7 @@ export function registerHangDiagnosticTool(server, session) {
             captureTimeoutMs: z.number().int().min(250).max(120000).default(30000)
                 .describe('Global deadline for all-thread stack/scope/variable evidence collection after the pause phase. When it expires, remaining threads are retained as partial/unclassified evidence instead of extending the workflow per thread.'),
             maxThreads: z.number().int().positive().max(128).default(32)
-                .describe('Maximum threads to collect for bounded all-thread triage.'),
+                .describe('Maximum threads to collect for bounded all-thread triage; threads beyond this bound are reported as dropped via threadEvidenceTruncation instead of being truncated silently.'),
             stackLevels: z.number().int().positive().max(100).default(24)
                 .describe('Maximum stack frames collected per thread.'),
             maxVariablesPerFrame: z.number().int().positive().max(200).default(50)

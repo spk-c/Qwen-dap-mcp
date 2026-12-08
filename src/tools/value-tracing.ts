@@ -47,16 +47,22 @@ export async function traceValue(session: GuardedDapSession, options: TraceOptio
     const perStopTimeoutMs = options.perStopTimeoutMs ?? 15_000;
     const snapshotOptions = {
         ...(options.snapshot ?? {}),
-        ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
         includeDisassembly: options.snapshot?.includeDisassembly ?? true,
         includeModules: options.snapshot?.includeModules ?? false,
         includeExceptionInfo: options.snapshot?.includeExceptionInfo ?? true,
     };
+    // Only the initial snapshot honours the caller-pinned thread; every writer
+    // watch afterwards follows the thread reported by the stopped event, because
+    // a data-breakpoint stop may land on a different thread than the one that
+    // was stopped when the trace started.
+    const initialSnapshotOptions = options.threadId === undefined
+        ? snapshotOptions
+        : { ...snapshotOptions, threadId: options.threadId };
     return runWithDapOperationContext({ label: `trace-value:${options.name}`, timeoutMs }, async (operation) => session.runExclusiveLifecycle('trace value', async () => {
         if (session.isPostmortem()) {
             throw new Error('debug_trace_value requires a live stopped target; a crash dump cannot produce a write timeline.');
         }
-        let currentSnapshot = await session.runtimeSnapshot(snapshotOptions);
+        let currentSnapshot = await session.runtimeSnapshot(initialSnapshotOptions);
         const events: Array<{ index: number; strategy: string; hitConfirmed: boolean; outcome: unknown; writerFrame?: unknown; writerCorrelation?: unknown; beforeValue?: ReturnType<typeof findObservedValue>; afterValue?: ReturnType<typeof findObservedValue>; valueChanged?: boolean }> = [];
         let stopReason = 'max-stops';
         let terminalError: string | undefined;
@@ -71,7 +77,7 @@ export async function traceValue(session: GuardedDapSession, options: TraceOptio
                     name: options.name,
                     frameId: currentSnapshot.frame.id,
                     accessType: options.accessType ?? 'write',
-                    threadId: options.threadId ?? currentSnapshot.thread.id,
+                    threadId: currentSnapshot.thread.id,
                     timeoutMs: writerTimeout,
                     replaceExistingDataBreakpoints: false,
                     snapshot: snapshotOptions,

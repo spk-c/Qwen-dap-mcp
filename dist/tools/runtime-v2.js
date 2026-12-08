@@ -7,6 +7,7 @@ import { discoverLldbDap } from '../adapters/lldb-dap.js';
 import { buildRrReplayPlan, discoverRr, recordWithRr } from '../adapters/rr.js';
 import { ManagedRrReplay } from '../adapters/rr-replay.js';
 import { DapError } from '../dap/errors.js';
+import { runWithDapOperationContext } from '../dap/operation-context.js';
 import { parseAddress } from '../diagnostics/address-parser.js';
 import { buildLockOwnerGraph, classifyThreadObservation, compareCrashFamilies, moduleForAddress, } from '../diagnostics/runtime-v2.js';
 import { configuredSymbolResolvers, findLocalSymbolCandidates, inspectBinaryIdentity, inspectPdbIdentity, symbolMismatchSummary, } from '../diagnostics/symbol-doctor.js';
@@ -58,26 +59,29 @@ function decodeMemory(data) {
         return Buffer.alloc(0);
     return Buffer.from(data.replace(/\s+/g, ''), 'base64');
 }
-async function reverseLifetime(session, name, steps) {
-    const events = [];
-    let current = await session.runtimeSnapshot({ stackLevels: 10, maxVariablesPerScope: 80, includeDisassembly: false, includeModules: false, includeExceptionInfo: true });
-    let prior = findObservedValue(current, name);
-    for (let index = 0; index < steps; index += 1) {
-        await session.stepBack(current.thread.id, true, 15_000);
-        current = await session.runtimeSnapshot({ stackLevels: 10, maxVariablesPerScope: 80, includeDisassembly: false, includeModules: false, includeExceptionInfo: true });
-        const observed = findObservedValue(current, name);
-        events.push({
-            index: index + 1,
-            frame: current.frame,
-            before: prior,
-            after: observed,
-            changed: Boolean(prior && observed && prior.value !== observed.value),
-        });
-        if (prior && observed && prior.value !== observed.value)
-            break;
-        prior = observed;
-    }
-    return events;
+async function reverseLifetime(session, name, steps, timeoutMs) {
+    return runWithDapOperationContext({ label: `reverse-lifetime:${name}`, timeoutMs }, async (operation) => {
+        const events = [];
+        let current = await session.runtimeSnapshot({ stackLevels: 10, maxVariablesPerScope: 80, includeDisassembly: false, includeModules: false, includeExceptionInfo: true });
+        let prior = findObservedValue(current, name);
+        for (let index = 0; index < steps; index += 1) {
+            operation.throwIfAborted();
+            await session.stepBack(current.thread.id, true, operation.remainingMs(15_000));
+            current = await session.runtimeSnapshot({ stackLevels: 10, maxVariablesPerScope: 80, includeDisassembly: false, includeModules: false, includeExceptionInfo: true });
+            const observed = findObservedValue(current, name);
+            events.push({
+                index: index + 1,
+                frame: current.frame,
+                before: prior,
+                after: observed,
+                changed: Boolean(prior && observed && prior.value !== observed.value),
+            });
+            if (prior && observed && prior.value !== observed.value)
+                break;
+            prior = observed;
+        }
+        return events;
+    });
 }
 async function captureTimeline(session, options) {
     if (session.isPostmortem())
@@ -331,7 +335,7 @@ export function registerRuntimeV2Tools(server, session) {
                     allocationDeallocationHints: output.filter((line) => /allocated by|freed by|operator delete|operator new|malloc|free\(/i.test(line)).slice(-40),
                 };
                 if ((args.direction === 'reverse' || args.direction === 'hybrid') && session.snapshot().capabilities?.supportsStepBack === true) {
-                    result.reverseTimeline = await reverseLifetime(session, args.name, args.reverseSteps);
+                    result.reverseTimeline = await reverseLifetime(session, args.name, args.reverseSteps, args.timeoutMs);
                 }
                 else if (args.direction === 'reverse') {
                     throw new DapError('The active adapter does not advertise supportsStepBack required for reverse lifetime tracing.');

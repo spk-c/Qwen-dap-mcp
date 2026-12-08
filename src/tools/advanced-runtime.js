@@ -225,6 +225,18 @@ function sampleSignature(snapshot) {
         instruction: snapshot.frame.instructionPointerReference,
     };
 }
+function latestTerminalEvent(session, afterSeq) {
+    const terminal = [...session.connection.recentEvents]
+        .reverse()
+        .find((record) => record.seq > afterSeq && (record.event === 'exited' || record.event === 'terminated'));
+    if (!terminal)
+        return undefined;
+    const exitCode = terminal.body?.exitCode;
+    return {
+        event: terminal.event,
+        ...(typeof exitCode === 'number' ? { exitCode } : {}),
+    };
+}
 export async function progressProbe(session, options) {
     return session.runExclusiveLifecycle('progress probe', async () => {
         if (session.isPostmortem())
@@ -232,6 +244,8 @@ export async function progressProbe(session, options) {
         const samples = options.samples ?? 4;
         const intervalMs = options.intervalMs ?? 250;
         const captures = [];
+        let terminalEvent;
+        let pauseFailure;
         for (let index = 0; index < samples; index += 1) {
             const snapshot = await session.runtimeSnapshot({
                 ...(options.threadId ? { threadId: options.threadId } : {}),
@@ -252,13 +266,28 @@ export async function progressProbe(session, options) {
             });
             if (index === samples - 1)
                 break;
+            const lastEventSeq = session.connection.recentEvents.at(-1)?.seq ?? 0;
             await session.continueExecution(snapshot.thread.id, false, Math.max(1000, intervalMs * 4));
             await new Promise((resolve) => setTimeout(resolve, intervalMs));
+            terminalEvent = latestTerminalEvent(session, lastEventSeq);
+            if (terminalEvent)
+                break;
             const threads = await session.threads();
             const preferred = threads.find((thread) => thread.id === snapshot.thread.id) ?? threads[0];
-            if (!preferred)
-                throw new Error('Target exposed no thread to pause during progress probing.');
-            await session.pause(preferred.id, true, Math.max(1000, intervalMs * 4));
+            if (!preferred) {
+                terminalEvent = latestTerminalEvent(session, lastEventSeq);
+                if (!terminalEvent)
+                    throw new Error('Target exposed no thread to pause during progress probing.');
+                break;
+            }
+            try {
+                await session.pause(preferred.id, true, Math.max(1000, intervalMs * 4));
+            }
+            catch (error) {
+                terminalEvent = latestTerminalEvent(session, lastEventSeq);
+                if (!terminalEvent)
+                    pauseFailure = error instanceof Error ? error.message : String(error);
+            }
         }
         const keys = captures.map(({ signature }) => JSON.stringify(signature));
         const unique = new Set(keys);
@@ -266,7 +295,13 @@ export async function progressProbe(session, options) {
         const instructionValues = captures.map(({ signature }) => signature.instruction).filter(Boolean);
         const uniqueInstructions = new Set(instructionValues);
         let classification = 'forward-progress-observed';
-        if (unique.size === 1)
+        if (terminalEvent?.event === 'exited')
+            classification = 'target-exited';
+        else if (terminalEvent)
+            classification = 'target-terminated';
+        else if (pauseFailure)
+            classification = 'pause-failed';
+        else if (unique.size === 1)
             classification = 'no-observed-progress';
         else if (sameFrame && instructionValues.length >= 2 && uniqueInstructions.size <= 3)
             classification = 'probable-busy-loop';
@@ -274,6 +309,8 @@ export async function progressProbe(session, options) {
             classification = 'same-frame-progress';
         return {
             classification,
+            ...(terminalEvent ? { terminalEvent } : {}),
+            ...(pauseFailure ? { pauseFailure } : {}),
             samples,
             intervalMs,
             captures,
