@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.20.0] - 2026-12-08 — Deep-audit hardening release
+
+Maintenance release driven by the 2026-11-28 deep code audit (`docs/bug-audit-2026-11-28.md`) and the v0.20.0 roadmap. Focus: correctness, security, stability and measured performance. No native debugger runtime feature was removed.
+
+### Features and behavior
+
+- The Qwen extension now bundles its runtime dependencies and starts with `node dist/index.js` without a separate npm install.
+- JavaScript adapters (`.mjs`/`.cjs`/`.js`) are spawned through the Node runtime on every platform, fixing Windows `EFTYPE`/`EINVAL` spawn failures.
+- `debug_status` and `debug_threads` route by `sessionId`; MCP cancellation is wired into DAP operations.
+- Spawn diagnostics surface actionable adapter-start failures and complete the CodeLLDB searched paths.
+- Fail-fast lifecycle lock, detach/terminate contract, and transport retirement on stdout pipe errors.
+- Evidence serialization handles BigInt and circular payloads safely; crash-family classification orders by specificity; postmortem exceptions normalize safely; runtime-diff path normalization converges on the shared normalizer; thread timelines diff by absolute event sequence.
+
+### Security
+
+- Logger redacts JWTs, URL userinfo and session keys, and warns on invalid log levels.
+- Every MCP tool input array is bounded at the JSON schema boundary; JSON depth and hypothesis counts are bounded; HOL Guard array sanitization inherits key context and unifies redaction digests.
+- Policy matrix coverage for profiles, toolsets, child opt-in, the remote host allowlist and the inspect-only DAP policy.
+- `npm audit`: 0 advisories at release time.
+
+### Testing, coverage and benchmarks
+
+- Test suite grown to 433 tests (423 pass, 10 environment-gated skips) including a rich fake-DAP fixture adapter with 17 behavior switches covering real session runtime paths and the `debug_adopt_child` handler.
+- Coverage thresholds raised to 70 % lines / 76 % functions / 80 % branches (measured 86.26 / 87.95 / 83.47 respectively).
+- Seeded stress suite with 100+ adapter lifecycles and bounded resource tracking; native `rr` record/replay E2E; Windows minidump E2E on non-CodeLLDB hosts; opt-in local model E2E with structured Qwen trace verification.
+- Transport benchmark with warmup, repeats, p99, CPU/RSS and baseline comparison; end-to-end workflow benchmark; bridge-side evidence hotspot profiling.
+
+### CI and dependencies
+
+- All 10 GitHub Actions workflows pinned by commit SHA with explicit job timeouts.
+- Dependencies bumped within existing ranges: `@modelcontextprotocol/server` 2.4.0 → 2.5.0, `zod` → 4.6.7, `@types/node` → 26.6.11; the package tarball gate now whitelists the transitively bundled `@opentelemetry/api`.
+- The committed build stays synchronized (`git diff --exit-code -- dist src` after a double build).
+
+### Breaking changes
+
+- None. Additive output fields only (`instructionMatch`, new hypothesis `kind` values such as `non-crash-stop`, and the `instruction-pointer-unparsed` finding type); clients parsing these lists strictly should tolerate unknown values.
+
 ## [0.19.4] - 2026-11-03 — MCP discovery and native debugger demo
 
 - Updated official MCP Registry title/description to explicitly describe Claude Code, Codex CLI, Qwen Code, local stdio MCP, C/C++, GDB/LLDB/CodeLLDB, crash, hang and dump debugging.

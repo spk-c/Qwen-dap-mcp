@@ -1178,3 +1178,21 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der Tarball enthält `@opentelemetry/api` als zusätzlichen Bundled-Zweig (+1 Paket im Closure) — beabsichtigt, da das SDK es zur Laufzeit braucht. Dieselben Workflows fahren das `check:pack`-Gate, der Fix greift dort automatisch.
 
 ---
+
+### P4.04 — Versions- und Release-Metadaten (v0.20.0)
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** v0.20.0 lokal vorbereiten: package.json, package-lock.json, qwen-extension.json, server.json (alle Versionsfelder), `src/version.ts`-Verhalten, CHANGELOG.md, RELEASE-0.20.0.md. Version aus einer Quelle konsistent halten. Änderungen seit v0.19.4 sachlich beschreiben; Features, Fixes, Security und Breaking Changes explizit.
+- **Befund:** Sechs Versionsfelder standen auf 0.19.4 (package.json, package-lock.json top-level + `packages[""]`, qwen-extension.json, server.json top-level + `packages[0]`). `src/version.ts` liest die Version zur Laufzeit per `createRequire` aus `package.json` — bereits Single Source of Truth, keine Änderung nötig. `git log v0.19.4..HEAD`: der gesamte P0–P4-Arbeitszug (~70 Commits) seit dem Tag. Breaking Changes: keine — nur additive Output-Felder (`instructionMatch`, neue Hypothesen-`kind`-Werte wie `non-crash-stop`, Befundtyp `instruction-pointer-unparsed`), im Journal jeweils explizit vermerkt.
+- **Änderungen:**
+  - Alle sechs Versionsfelder → **0.20.0** (package.json, package-lock.json ×2, qwen-extension.json, server.json ×2).
+  - `CHANGELOG.md` — neuer Abschnitt `[0.20.0] - 2026-12-08 — Deep-audit hardening release` mit Features/Verhalten, Security, Testing/Coverage/Benchmarks, CI/Dependencies und explizitem „Breaking changes: None"-Abschnitt.
+  - `RELEASE-0.20.0.md` (neu) — Release-Hinweise im Stil von RELEASE-0.19.1.md: Highlights, Breaking Changes, Install (`qwen extensions install` / `npx -y`), Links zu Doku/Changelog/Security-Policy.
+- **Betroffene Dateien:** `package.json`, `package-lock.json`, `qwen-extension.json`, `server.json`, `CHANGELOG.md`, `RELEASE-0.20.0.md`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`chore(release): prepare v0.20.0 metadata and release notes`)
+- **Testkommando/Ergebnis:** `node dist/index.js --version` → `0.20.0`; Sechs-Felder-Sync-Prüfung → `SYNC_OK`; `npm run check:package` → „Verified version 0.20.0 and generated JS/declarations for 52 modules"; `npm run check:pack` → `slp-dev1-qwen-dap-mcp-0.20.0.tgz`, 1699 Dateien verifiziert; `npm run check` (vollständig) → 433 Tests / 423 pass / 0 fail / 10 skip, 43 Docs-Links OK, Exit 0.
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Der Tag `v0.20.0` und die Veröffentlichung folgen erst in P4.07 (separates Freigabegate). `docs/README.md` und README verweisen weiterhin auf den npm-Publikationsstand — nach dem Publish zu prüfen (P4.07).
+
+---
