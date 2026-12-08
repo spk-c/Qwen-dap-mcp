@@ -112,11 +112,29 @@ export class DapConnection extends EventEmitter {
                 return;
             this.captureStderr(chunk);
         });
+        // Without this listener a broken stdout pipe raises an unhandled stream
+        // 'error' event and crashes the server; retire the transport instead.
+        child.stdout.on('error', (error) => {
+            if (!isCurrentChild())
+                return;
+            logger.warn('DAP adapter stdout error', { pid: child.pid, error });
+            this.failProtocol(new DapError(`DAP adapter stdout error: ${error.message}`, { cause: error }));
+        });
         child.stdin.on('error', (error) => {
             if (!isCurrentChild())
                 return;
             const dapError = new DapError(`DAP adapter stdin error: ${error.message}`, { cause: error });
             logger.warn('DAP adapter stdin error', { pid: child.pid, error: dapError });
+            this.rejectAll(dapError);
+            this.emit('adapterError', dapError);
+        });
+        // A stdin pipe that breaks while the adapter stays alive would otherwise
+        // let every later request time out individually; surface it once here.
+        child.stdin.on('close', () => {
+            if (!isCurrentChild())
+                return;
+            const dapError = new DapError('DAP adapter stdin closed unexpectedly');
+            logger.warn('DAP adapter stdin closed', { pid: child.pid });
             this.rejectAll(dapError);
             this.emit('adapterError', dapError);
         });
