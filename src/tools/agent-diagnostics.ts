@@ -511,29 +511,41 @@ export function registerAgentDiagnosticTools(server: McpServer, session: Guarded
                 if (mode === 'dump') {
                     if (!dumpPath)
                         throw new DapError("debug_this_crash mode='dump' requires dumpPath.");
-                    const opened = await openDump(session, {
-                        dumpPath,
-                        ...(program ? { program } : {}),
-                        ...(sourceMap ? { sourceMap } : {}),
-                        adapter: dumpAdapter,
-                        ...(adapterPath ? { adapterPath } : {}),
-                        ...(cwd ? { cwd } : {}),
-                        requestTimeoutMs,
-                        ...(snapshotOptions.threadId === undefined ? {} : { threadId: snapshotOptions.threadId }),
-                        stackLevels: snapshotOptions.stackLevels ?? 20,
-                        maxVariablesPerScope: snapshotOptions.maxVariablesPerScope ?? 100,
-                        includeDisassembly: true,
-                        includeModules: true,
-                        moduleCount: snapshotOptions.moduleCount ?? 100,
-                    });
-                    const diagnosis = await diagnoseSnapshot(session, opened.snapshot, snapshotOptions, analysisOptions);
-                    return {
-                        mode,
-                        dump: opened,
-                        diagnosis,
-                        workflow: workflowMetadata(stage, baseline, diagnosis, undefined, agentState, maxIterations),
-                        status: session.snapshot(),
-                    };
+                    // openDump resets its own adapter on failure; the wrapper only owns the
+                    // session from a successful open onwards so a diagnosis failure cannot
+                    // leave the postmortem adapter behind (F-9).
+                    let dumpOpened = false;
+                    try {
+                        const opened = await openDump(session, {
+                            dumpPath,
+                            ...(program ? { program } : {}),
+                            ...(sourceMap ? { sourceMap } : {}),
+                            adapter: dumpAdapter,
+                            ...(adapterPath ? { adapterPath } : {}),
+                            ...(cwd ? { cwd } : {}),
+                            requestTimeoutMs,
+                            ...(snapshotOptions.threadId === undefined ? {} : { threadId: snapshotOptions.threadId }),
+                            stackLevels: snapshotOptions.stackLevels ?? 20,
+                            maxVariablesPerScope: snapshotOptions.maxVariablesPerScope ?? 100,
+                            includeDisassembly: true,
+                            includeModules: true,
+                            moduleCount: snapshotOptions.moduleCount ?? 100,
+                        });
+                        dumpOpened = true;
+                        const diagnosis = await diagnoseSnapshot(session, opened.snapshot, snapshotOptions, analysisOptions);
+                        return {
+                            mode,
+                            dump: opened,
+                            diagnosis,
+                            workflow: workflowMetadata(stage, baseline, diagnosis, undefined, agentState, maxIterations),
+                            status: session.snapshot(),
+                        };
+                    }
+                    catch (error) {
+                        if (dumpOpened)
+                            return await resetOwnedSessionAfterFailure(session, error);
+                        throw error;
+                    }
                 }
                 if (mode === 'gdb') {
                     if (!program)
