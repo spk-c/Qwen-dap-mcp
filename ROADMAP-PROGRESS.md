@@ -316,3 +316,33 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** LLDB-`\$`-Escape ist an der Command-Interpreter-Doku orientiert, nicht gegen einen echten LLDB-Adapter reproduced (kein CodeLLDB auf dieser Maschine); die `replacedSession`-Meldung ersetzt die vorherige Session immer noch (nur nicht mehr still) — ein expliziter Reset-Konflikt könnte später als eigene Aufgabe folgen.
 
 ---
+
+### P1.09 — Policy-Matrix vollständig
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Befund (Lücken in der Abdeckung, keine Code-Fehler):** Der vollständige Sicherheits-Stack hatte keine durchgängigen Tests — geprüft wurden `src/security-profile.ts`, `src/toolset.ts`, `src/dap/request-policy.ts`, `src/dap/guarded-session.ts`, `src/tools/tool-annotations.ts`, `src/tools/child-debug.ts`, `src/adapters/gdb-dap.ts` (Remote-Allowlist) und `src/dap/connection.ts` (Reverse-Requests):
+  - Keine Testaussage, dass `filterToolRegistrar` exakt die erlaubten Tool-Namen exposuret und die Mitgliedschaft monoton wächst (agent ⊂ forensics ⊂ full).
+  - Keine Prüfung, dass `annotateToolRegistrar` Verhaltens-Annotations setzt und explizite Annotations Vorrang behalten (Annotations sind Hints, keine Autorisierung).
+  - Keine Prüfung der fail-closed Child-Opt-in-Tokens (`QWEN_DAP_MCP_CHILD_DEBUG`).
+  - Keine Prüfung, dass die Remote-Allowlist exakte Hosts matcht und niemals Suffixe (Suffix-Angriffe wie `evil-debug.internal`, `sub.debug.internal`, `debug.internal.evil`).
+  - Keine Aussage, dass denied inspect-only-Actions den Adapter nicht erreichen, während Inspection-Kommandos weiterhin durchgehen.
+  - Keine Prüfung der Profil-Defaults/Override-Unabhängigkeit und des Fail-Safe-Verhaltens bei ungültigen Env-Werten.
+- **Fix:** neu `test/policy-matrix.test.mjs` mit 9 Tests; **keine Quelländerungen nötig** — alle Verhaltensweisen waren bereits korrekt implementiert und wurden jetzt belegt:
+  1. Profile mappen auf Toolset-/DAP-Policy-Defaults; explizite Overrides bleiben unabhängig (Snapshot `profile=inspect` + `toolset=full` + `dapPolicy=standard`).
+  2. Env-Resolution fail-safe: ungültiges Toolset → Agent-Fallback mit Warnung; ungültiges Profil → Wurf; Profil-Defaults steuern Toolset/Policy (inspect→agent/inspect-only, advanced→forensics/standard).
+  3. Monotone Toolset-Mitgliedschaft: agent ⊂ forensics ⊂ full; `debug_set_breakpoints`/`debug_evaluate` nur in full.
+  4. `filterToolRegistrar` exposuret exakt die erlaubten Namen (agent ohne symbol_doctor/adopt_child/set_breakpoints; forensics mit symbol_doctor/adopt_child, ohne set_breakpoints; full vollständig).
+  5. `annotateToolRegistrar`: Defaults pro Verhalten (`debug_disconnect` destructive, `debug_compare_runs` readOnly, `debug_launch` nicht readOnly), explizite Annotations gewinnen, unbekannte Tools bleiben unanotiert.
+  6. Child-Adoption fail-closed: `0/false/no/off/''/maybe` → „Child adoption is disabled"; `1/true/YES/' on '` erreichen die Capture-Prüfung (Whitespaces getrimmt, Groß-/Kleinschreibung egal).
+  7. `startDebugging`-Reverse-Request wird erfasst und mit `success:false` („not supported") fail-closed abgewiesen.
+  8. Remote-Allowlist: exakter Match nur — `debug.internal` ok, `evil-debug.internal`/`sub.debug.internal`/`debug.internal.evil` abgelehnt; Loopback bleibt ohne Env erlaubt.
+  9. Denied inspect-only-Actions erreichen den Fake-Adapter nie (`launch`, `evaluate`, `writeMemory`, `continue`, `setBreakpoints`, `setDataBreakpoints`, `stepBack` alle „blocked by policy", Pending-Queue leer), während `threads` als Inspection-Kommando weiterhin durchgeht.
+- **Testseitige Korrekturen während der Umsetzung:** (a) Tool-Namen-Liste per `Set` dedupliziert — AGENT ∪ FORENSICS enthielt Dubletten, die im Map-Test sonst die Größe verfälscht hätten (`34 !== 52`); (b. policy-denied Commands werden direkt über `session.connection.sendRequest(...)` geprüft, weil `session.evaluate()` vor der Transport-Policy bereits via `assertConfigured` wirft („debuggee has not been launched or attached yet")).
+- **Betroffene Dateien:** neu `test/policy-matrix.test.mjs` (206 Zeilen); Quellcode unverändert
+- **Commit:** `0b65c46` `test(policy): add P1.09 policy matrix coverage for profiles, toolsets, child opt-in, allowlist and inspect-only policy`
+- **Testkommando/Ergebnis:** `node --test test/policy-matrix.test.mjs` → **9/9 pass**; `npm run check` → **283 Tests, 277 pass, 0 fail, 6 skip**, Exit 0
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** MCP-Annotations bleiben bewusst nur Hints (keine Autorisierungs-Ebene) — durch Test 5 explizit abgesichert; der externe HOL-Guard-Evaluator (Python-Bridge) ist nicht Teil dieser Matrix, sondern durch `hol-guard-security-regression.test.mjs` abgedeckt.
+
+---
