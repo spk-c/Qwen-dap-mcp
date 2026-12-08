@@ -1097,3 +1097,20 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** 10 Skip-Tests unverändert (Plattform-/CI-spezifisch, z. B. POSIX Execute-Bit, native Debugger-E2E). `session.js`-Branch-Coverage 78.08 % bleibt unter den Schwellen, weil defensive Fehlerzweige (z. B. Promise.race-Initialized-Pfad, interne Body-Validierungen) nur synthetisch erreichbar sind — Zeilen sind bei 100 %. `child-debug.js`-Branches 66.22 %: Restlücken sind beschreibende Schema-Lambdas ohne Laufzeit-Effekt; weitere Anhebung erst mit echten Adapter-Integrationstests (CI `native-debug.yml`) sinnvoll.
 
 ---
+
+### P3.16 — Dokumentation / Agent-Kontext aktualisieren
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** README, QWEN.md, docs/README.md, Toolsets, Security/HOL Guard, Plattform-Guides, Remote, Postmortem, Client-Guides und Beispielkonfigurationen auf reale Features synchronisieren. Öffentliche Doku Englisch; keine falschen Versions-/Testclaims, keine lokalen Nutzerdaten. DoD: check:docs, installierte Paketdoku und Beispiele geprüft.
+- **Befund:** README-Claims geprüft und korrekt (18-Core-Tools-Testpin in `skill-tool-consistency.test.mjs`; Client-Versionen seit `f6aa7bf` aktueller Stand; Toolsets-/Remote-/Postmortem-/Plattform-Guides synchron mit P0–P3-Verhalten). Veraltet waren: `docs/README.md` (CI-Minima 51/59/75 bzw. 68/74/79, „192 tests", Messwerte 70.01/77.40/81.71) und `QWEN.md` (Minima 68/74/79; Konvention 1 behauptete, die `src/**`-JS-Spiegel seien Teil des npm-Pakets — tatsächlich bündelt `files: dist` nur `dist/`, `src/*.js` ist Repo-Kompatibilitätsspiegel).
+- **Änderungen:**
+  - `docs/README.md` — aktuelle CI-Minima 70/76/80 mit gemessenen Werten 86.26/83.47/87.95; neuer Abschnitt „v0.20.0 coverage status (December 2026)" (433 Tests / 423 pass / 0 fail / 10 skip, Rich-Fixture-Suiten für echte Session-Runtime-Pfade und den `debug_adopt_child`-Handler, JS-Adapter-Spawn-Normalisierung); historischer November-Absatz explizit als historisch markiert.
+  - `QWEN.md` — Coverage-Minima 70/76/80; Konvention 1 präzisiert (`dist/` im Paket, `src/*.js` Spiegel); Konvention 4 um `fake-dap-adapter-rich.mjs` und die JS-Adapter-Spawn-Normalisierung ergänzt.
+- **Betroffene Dateien:** `docs/README.md`, `QWEN.md`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`docs: sync coverage status, adapter spawn behaviour and package facts`)
+- **Testkommando/Ergebnis:** `npm run check:docs` → 43 GitHub-Links validiert, Exit 0; `npm run test:clients` → 6/6 pass (Claude/Codex/Gemini-Identity-Smokes + Beispielkonfigurationen), Exit 0; `npm pack --dry-run` → Paket enthält README/LICENSE/NOTICE/dist/qwen-extension.json/skills/scripts (docs/ und examples/ sind per `files`-Feld und check:docs-Regel bewusst GitHub-only), Exit 0; `npm run check` → siehe unten.
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Der Linux-Coverage-Claim bleibt bis zum ersten CI-Lauf mit den neuen Schwellen offen (docs/README verweist darauf). QWEN.md ist internes Arbeitsjournal (Deutsch zulässig); alle neuen öffentlichen Absätze sind Englisch.
+
+---

@@ -47,7 +47,7 @@ npm run build           # tsc src→dist (js + d.ts), dann JS-Spiegel nach src/ 
                         # bricht ab, wenn nicht exakt 52 Module gebaut werden
 npm test                # node --test über test/*.test.mjs
 npm run check           # Gesamtoracle: build + check:types + check:strict-budget + test + check:docs + check:package
-npm run test:coverage   # Node-Coverage; Minima: 68 % Zeilen / 74 % Funktionen / 79 % Branches
+npm run test:coverage   # Node-Coverage; Minima: 70 % Zeilen / 76 % Funktionen / 80 % Branches
 npm run test:clients    # MCP-Client-Handshake-Smoke-Tests (Claude/Codex/Gemini-Identities)
 npm run bench:transport # DAP-Transport-Benchmark
 node dist/index.js --help   # Stdio-Einstieg ohne Debugger testen
@@ -69,15 +69,19 @@ sowie `authenticated-client-e2e.yml` (manuell, kostenpflichtig, nicht Teil von C
 
 ## Wichtige Konventionen
 
-1. **Nur `src/**/*.ts` editieren**, danach `npm run build`. `src/**/*.js` und
-   `dist/**/*.js` sind generiert und Teil des npm-Pakets — Hand-Edits gehen verloren.
+1. **Nur `src/**/*.ts` editieren**, danach `npm run build`. `dist/**/*.js` ist
+   generiert und wird als npm-Paket gebündelt (`files: dist`); `src/**/*.js` ist
+   der Kompatibilitätsspiegel fürs Repo (npm-Paket enthält nur `dist/`) —
+   Hand-Edits gehen bei beiden verloren.
 2. **ESM mit expliziten `.js`-Import-Spezifizieren** (NodeNext):
    `import { logger } from './logger.js'` auch für `logger.ts`.
 3. **Tests:** `node:test` + `node:assert/strict`, Dateien `test/*.test.mjs`,
    Regressions-Suiten nach `*-regression.test.mjs` benennen. Import aus `../src/*.js`.
 4. **Keine echten Debugger-Prozesse in Unit-Tests:** Fixtures und Mocks verwenden
-   (`fixtures/fake-dap-adapter.mjs`, Fault-Injection-Adapter); native Debugger-E2E
-   laufen separat in CI gegen eigene/autorisierte Ziele.
+   (`fixtures/fake-dap-adapter.mjs`, `fixtures/fake-dap-adapter-rich.mjs` mit
+   Verhaltens-Flags, Fault-Injection-Adapter); native Debugger-E2E
+   laufen separat in CI gegen eigene/autorisierte Ziele. JS-Adapterdateien
+   (`.mjs`/`.cjs`/`.js`) werden über `process.execPath` gespawned.
 5. **Versionierung:** Version steht in `package.json` (`src/version.ts` liest sie per
    `createRequire`); `qwen-extension.json` parallel halten; `CHANGELOG.md` bzw.
    `RELEASE-*.md` aktualisieren.
