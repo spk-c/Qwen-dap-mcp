@@ -47,6 +47,46 @@ test('moduleForAddress parses module ranges with exclusive end and rejects malfo
   assert.equal(moduleForAddress([{name:'reversed',addressRange:'0x3000-0x2000'}],'0x2500'),undefined);
 });
 
+test('F-19: multi-segment hex ranges are explicitly unsupported instead of silently truncated',()=>{
+  assert.equal(moduleForAddress([{name:'tri',addressRange:'0x1000-0x2000-0x3000'}],'0x1500'),undefined);
+  assert.equal(moduleForAddress([{name:'quad',addressRange:'0x1000-0x2000-0x3000-0x4000'}],'0x1500'),undefined);
+  assert.equal(moduleForAddress([{name:'spaced-tri',addressRange:'0x1000 - 0x2000 - 0x3000'}],'0x1500'),undefined);
+  assert.equal(moduleForAddress([{name:'trailing',addressRange:'0x1000-0x2000-'}],'0x1500'),undefined);
+});
+
+test('F-19: Windows/GDB, LLDB and spaced adapter range formats all resolve',()=>{
+  assert.equal(moduleForAddress([{name:'lldb',addressRange:'0x100004000-0x1000c4000'}],'0x100080000')?.name,'lldb');
+  assert.equal(moduleForAddress([{name:'gdb',addressRange:'0x0000555555554000 - 0x000055555555a000'}],'0x0000555555556000')?.name,'gdb');
+  assert.equal(moduleForAddress([{name:'win',addressRange:'0x7ff6aabb0000-0x7ff6aabb5000'}],'0x7ff6aabb1234')?.name,'win');
+  assert.equal(moduleForAddress([{name:'backtick',addressRange:'`0x1000`-`0x2000`'}],'0x1800')?.name,'backtick');
+});
+
+test('F-19: 64-bit ranges compare exactly via BigInt without Number precision loss',()=>{
+  const modules=[{name:'high',addressRange:'0xffffffff00000000-0x10000000000000000'}];
+  assert.equal(moduleForAddress(modules,'0xffffffff00000fff')?.name,'high');
+  assert.equal(moduleForAddress(modules,'0x10000000000000000'),undefined);
+  assert.equal(moduleForAddress(modules,'0xfffffffeffffffff'),undefined);
+});
+
+test('F-19: unparseable instruction pointers are unknown, not outside-known-modules',()=>{
+  const r=analyzeStackIntegrity(snapshot({stack:[
+    {name:'mystery',instructionPointerReference:'???'},
+    {name:'outside',instructionPointerReference:'0x4000'}
+  ]}));
+  const outside=r.findings.filter(x=>x.kind==='instruction-pointer-outside-known-modules');
+  const unparsed=r.findings.filter(x=>x.kind==='instruction-pointer-unparsed');
+  assert.equal(outside.length,1);
+  assert.equal(unparsed.length,1);
+  assert.equal(unparsed[0].instructionPointerReference,'???');
+  assert.match(unparsed[0].note,/unknown/i);
+});
+
+test('F-19: frames without an instruction pointer stay silent instead of guessing membership',()=>{
+  const r=analyzeStackIntegrity(snapshot({stack:[{name:'no-ip'},{name:'no-ip-2'}]}));
+  assert.equal(r.findings.length,0);
+  assert.equal(r.severity,'none');
+});
+
 test('stack integrity flags out-of-range instruction pointers without declaring them proof of corruption',()=>{
   const r=analyzeStackIntegrity(snapshot({stack:[
     {name:'first',instructionPointerReference:'0x4000'},

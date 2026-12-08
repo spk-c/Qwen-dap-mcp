@@ -133,12 +133,15 @@ export function crashFingerprintsV2(snapshot, outputLines = []) {
 function parseModuleRange(range) {
     if (!range)
         return undefined;
-    const matches = [...range.replace(/\`/g, '').matchAll(/0x([0-9a-f]+)/ig)];
-    if (matches.length < 2)
+    // Strict two-segment form only: multi-segment values such as "0x1000-0x2000-0x3000"
+    // are ambiguous adapter noise and must not be silently truncated to their first half.
+    const compact = range.replace(/[`\s]/g, '');
+    const match = /^0x([0-9a-f]+)-0x([0-9a-f]+)$/i.exec(compact);
+    if (!match)
         return undefined;
     try {
-        const start = BigInt(`0x${matches[0][1]}`);
-        const end = BigInt(`0x${matches[1][1]}`);
+        const start = BigInt(`0x${match[1]}`);
+        const end = BigInt(`0x${match[2]}`);
         if (end <= start)
             return undefined;
         return { start, end };
@@ -167,15 +170,28 @@ export function analyzeStackIntegrity(snapshot, outputLines = []) {
         const ip = frame.instructionPointerReference;
         if (ip)
             seenIps.set(ip, (seenIps.get(ip) ?? 0) + 1);
-        if (modules?.length && ip && !moduleForAddress(modules, ip)) {
-            outsideKnownModules += 1;
-            findings.push({
-                kind: 'instruction-pointer-outside-known-modules',
-                frame: index,
-                function: frame.name,
-                instructionPointerReference: ip,
-                confidence: 'medium',
-            });
+        if (modules?.length && ip) {
+            const target = parseAddress(ip, 'hex-only');
+            if (target === undefined) {
+                findings.push({
+                    kind: 'instruction-pointer-unparsed',
+                    frame: index,
+                    function: frame.name,
+                    instructionPointerReference: ip,
+                    confidence: 'low',
+                    note: 'The adapter reported a non-hex instruction pointer, so module membership is unknown rather than proven out-of-module.',
+                });
+            }
+            else if (!moduleForAddress(modules, ip)) {
+                outsideKnownModules += 1;
+                findings.push({
+                    kind: 'instruction-pointer-outside-known-modules',
+                    frame: index,
+                    function: frame.name,
+                    instructionPointerReference: ip,
+                    confidence: 'medium',
+                });
+            }
         }
     }
     const repeated = [...seenIps.entries()].filter(([, count]) => count >= 4);
