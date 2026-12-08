@@ -30,6 +30,10 @@ const MAX_DAP_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_STDERR_LINE_CHARS = 4096;
 const TERMINATE_GRACE_MS = 1_000;
 const KILL_GRACE_MS = 2_000;
+// glibc >= 2.24 posix_spawn() returns success even when the exec fails; the
+// child then exits 127 within a tick. Confirm the child is still alive for
+// this window before start() resolves so a silent exec failure rejects.
+const SPAWN_CONFIRM_WINDOW_MS = 50;
 function childHasExited(child: ChildProcess): boolean {
     return child.exitCode !== null || child.signalCode !== null;
 }
@@ -83,6 +87,11 @@ export class DapConnection extends EventEmitter {
     lastTerminalEvent?: { seq: number; event: 'exited' | 'terminated'; exitCode?: number };
     reverseRequestHistory: ReverseRequestRecord[] = [];
     stderrLines: string[] = [];
+    // Events emitted during the spawn-confirm window are replayed to
+    // waitForEvent callers that register after start() resolves, so a fast
+    // adapter event is not lost across the confirm delay.
+    private startSettled = true;
+    private readonly startupWindow: RecentEvent[] = [];
     requestPolicy: RequestPolicy;
     constructor(options: {
         requestPolicy?: RequestPolicy;
@@ -134,6 +143,8 @@ export class DapConnection extends EventEmitter {
         this.lastTerminalEvent = undefined;
         this.reverseRequestHistory.length = 0;
         this.stderrLines.length = 0;
+        this.startSettled = false;
+        this.startupWindow.length = 0;
         // Windows raises EFTYPE when spawning a .mjs/.js file directly and
         // POSIX does not guarantee the executable bit, so run JavaScript
         // adapters through the current Node runtime instead.
@@ -222,28 +233,73 @@ export class DapConnection extends EventEmitter {
             this.emit('adapterExit', { code, signal });
         });
         await new Promise<void>((resolve, reject) => {
-            const onSpawn = () => {
-                cleanup();
-                logger.info('DAP adapter started', {
-                    pid: child.pid,
-                    command: options.command,
-                    ...(cwd ? { cwd } : {}),
-                });
-                resolve();
-            };
-            const onError = (error: Error) => {
-                cleanup();
-                if (this.child === child)
-                    this.child = undefined;
-                const hint = spawnFailureHint(error);
-                reject(new DapError(`Failed to start DAP adapter '${options.command}': ${error.message}${hint ? `. ${hint}` : ''}`, { cause: error }));
-            };
+            let settled = false;
+            let confirmTimer: ReturnType<typeof setTimeout> | undefined;
             const cleanup = () => {
+                if (confirmTimer !== undefined)
+                    clearTimeout(confirmTimer);
                 child.off('spawn', onSpawn);
                 child.off('error', onError);
+                child.off('exit', onEarlyExit);
+            };
+            const settleWith = (act: () => void) => {
+                if (settled)
+                    return;
+                settled = true;
+                this.startSettled = true;
+                cleanup();
+                act();
+            };
+            const failStart = (message: string, cause?: unknown) => {
+                settleWith(() => {
+                    if (this.child === child)
+                        this.child = undefined;
+                    reject(new DapError(`Failed to start DAP adapter '${options.command}': ${message}`, { cause }));
+                });
+            };
+            const onSpawn = () => {
+                if (settled)
+                    return;
+                // Confirm the child is still alive before resolving: a silent
+                // exec failure shows up as an immediate exit(127) one tick
+                // later, after 'spawn' has already fired.
+                confirmTimer = setTimeout(() => {
+                    if (settled)
+                        return;
+                    if (childHasExited(child)) {
+                        failStart(child.exitCode === 127
+                            ? 'the adapter exited immediately with code 127; it is not a valid executable for this platform'
+                            : `the adapter exited during startup (${child.signalCode !== null ? `signal ${String(child.signalCode)}` : `exit code ${String(child.exitCode)}`})`);
+                        return;
+                    }
+                    settleWith(() => {
+                        logger.info('DAP adapter started', {
+                            pid: child.pid,
+                            command: options.command,
+                            ...(cwd ? { cwd } : {}),
+                        });
+                        resolve();
+                    });
+                }, SPAWN_CONFIRM_WINDOW_MS);
+            };
+            const onEarlyExit = (code: number | null, signal: string | null) => {
+                if (settled)
+                    return;
+                if (code === 127) {
+                    failStart('the adapter exited immediately with code 127; it is not a valid executable for this platform');
+                }
+                else {
+                    const detail = signal !== null ? `signal ${signal}` : `exit code ${String(code)}`;
+                    failStart(`the adapter exited during startup (${detail})`);
+                }
+            };
+            const onError = (error: Error) => {
+                const hint = spawnFailureHint(error);
+                failStart(`${error.message}${hint ? `. ${hint}` : ''}`, error);
             };
             child.once('spawn', onSpawn);
             child.once('error', onError);
+            child.once('exit', onEarlyExit);
         });
     }
     async stop() {
@@ -390,6 +446,31 @@ export class DapConnection extends EventEmitter {
             if (operation?.signal.aborted || signal?.aborted) {
                 onAbort();
                 return;
+            }
+            // Replay events emitted during the spawn-confirm window: they
+            // arrived before most callers register their listener, because
+            // start() only resolves once the child proved to stay alive.
+            if (this.startupWindow.length > 0) {
+                const buffered = [...this.startupWindow].reverse().find((record) => {
+                    if (record.event !== eventName)
+                        return false;
+                    const candidate = {
+                        seq: 0,
+                        type: 'event',
+                        event: record.event,
+                        ...(record.body === undefined ? {} : { body: record.body }),
+                    };
+                    return !predicate || predicate(candidate);
+                });
+                if (buffered) {
+                    handler({
+                        seq: 0,
+                        type: 'event',
+                        event: buffered.event,
+                        ...(buffered.body === undefined ? {} : { body: buffered.body }),
+                    });
+                    return;
+                }
             }
             if (includeRecent) {
                 const recent = [...this.eventHistory].reverse().find((record) => {
@@ -565,6 +646,12 @@ export class DapConnection extends EventEmitter {
             }
             this.emit('event', event);
             this.emit(`event:${event.event}`, event);
+            if (!this.startSettled) {
+                this.startupWindow.push(record);
+                if (this.startupWindow.length > MAX_EVENT_HISTORY) {
+                    this.startupWindow.splice(0, this.startupWindow.length - MAX_EVENT_HISTORY);
+                }
+            }
             return;
         }
         if (message.type === 'request') {

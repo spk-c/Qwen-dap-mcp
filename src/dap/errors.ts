@@ -23,7 +23,9 @@ export class DapTimeoutError extends DapError {
 /**
  * Actionable hint for a failed adapter spawn. Windows reports a non-PE or
  * wrong-architecture binary as EFTYPE, POSIX reports ENOEXEC; both mean the
- * file is not a runnable executable for this platform.
+ * file is not a runnable executable for this platform. Node 20's older
+ * libuv on Windows reports ERROR_BAD_EXE_FORMAT as the bare code UNKNOWN,
+ * which is normalized to the same format hint.
  */
 export function spawnFailureHint(error: unknown): string | undefined {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
@@ -35,6 +37,7 @@ export function spawnFailureHint(error: unknown): string | undefined {
             return 'The adapter file is not executable or permission was denied; check file permissions.';
         case 'ENOEXEC':
         case 'EFTYPE':
+        case 'UNKNOWN':
             return 'The adapter is not a valid executable for this platform; check the architecture (e.g. x64 vs ARM64).';
         default:
             return undefined;

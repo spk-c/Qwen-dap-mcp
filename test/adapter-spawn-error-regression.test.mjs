@@ -111,3 +111,71 @@ test('a file without the execute bit fails with a permissions hint (POSIX EACCES
     await connection.stop();
   }
 });
+
+// glibc >= 2.24 posix_spawn returns success even when the exec fails; the
+// child then exits 127 within a tick after 'spawn' already fired. start()
+// must confirm the child is still alive before resolving, so a silent exec
+// failure rejects instead of resolving into a dead transport.
+test('a child that exits immediately after spawn fails start with the exit detail', {timeout: 15000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-confirm-'));
+  let command;
+  let args;
+  if (process.platform === 'win32') {
+    command = 'cmd.exe';
+    args = ['/c', 'exit 127'];
+  }
+  else {
+    const script = join(root, 'exits-127.sh');
+    writeFileSync(script, '#!/bin/sh\nexit 127\n');
+    chmodSync(script, 0o755);
+    command = script;
+  }
+  const connection = makeConnection();
+  try {
+    await assert.rejects(
+      () => connection.start({command, ...(args ? {args} : {})}),
+      (error) => {
+        assert.ok(error instanceof DapError, `early exit must be DapError, got ${String(error)}`);
+        assert.match(error.message, /Failed to start DAP adapter/);
+        assert.match(error.message, /exited immediately with code 127/);
+        return true;
+      });
+    // The failed start must not block a subsequent healthy start.
+    await connection.start({command: process.execPath, args: [fakeAdapter]});
+    const response = await connection.sendRequest('threads', {}, 3000);
+    assert.equal(response.success, true);
+    await connection.stop();
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+    await connection.stop();
+  }
+});
+
+test('a child that exits with another code during startup reports the exit detail', {timeout: 15000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'qwen-spawn-confirm-'));
+  let command;
+  let args;
+  if (process.platform === 'win32') {
+    command = 'cmd.exe';
+    args = ['/c', 'exit 3'];
+  }
+  else {
+    const script = join(root, 'exits-3.sh');
+    writeFileSync(script, '#!/bin/sh\nexit 3\n');
+    chmodSync(script, 0o755);
+    command = script;
+  }
+  const connection = makeConnection();
+  try {
+    await assert.rejects(
+      () => connection.start({command, ...(args ? {args} : {})}),
+      (error) => {
+        assert.ok(error instanceof DapError, `early exit must be DapError, got ${String(error)}`);
+        assert.match(error.message, /exited during startup \(exit code 3\)/);
+        return true;
+      });
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+    await connection.stop();
+  }
+});
