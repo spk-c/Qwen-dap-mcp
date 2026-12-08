@@ -1132,3 +1132,24 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Der tatsächliche CI-Grün-Run (alle obligatorischen Jobs) ist extern und steht bis zum Push aus; der Coverage-Job validiert den Linux-Claim mit den neuen Schwellen 70/76/80. `fedora-gdb18-core` zieht Fedora-44-Pakete zur Laufzeit (Netzabhängigkeit im CI).
 
 ---
+
+### P4.02 — Abhängigkeiten und Dependabot
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Historische PRs #77/#78/#79 zuerst als aktuellen Status ermitteln; Lockfile-Integrität, Node-Kompatibilität, SDK-Schema, TypeScript und Security-Advisories prüfen. Bumps einzeln, keine blinden Major-Updates; offline/fehlender Netzwerkzugriff dokumentieren. Keine Remote-Merges ohne Freigabe.
+- **Befund (aktueller Stand, via `gh api` + `npm outdated`/`npm audit`):**
+  - Die historischen PRs sind weiter **offen** (Dependabot, Upstream `spk-c/Qwen-dap-mcp`): #77 codeql-action/init 4.39.1→4.39.5, #78 codeql-action/analyze 4.39.1→4.39.5, #79 @types/node 26.6.6→26.6.11, plus #80 actions/setup-node 7.1.0→7.2.0. Keine davon gemergt (Remote-Merges ohne Freigabe).
+  - Lokal innerhalb der Semver-Ranges: `@modelcontextprotocol/server` 2.4.0→**2.5.0** (core 2.5.0, zod 4.6.7 deduped — eine einzige zod-Instanz), `@types/node` 26.6.6→**26.6.11**, `zod` 4.5.x→**4.6.7** (`^4.5.4`-Range). `typescript` 7.0.2 und `@vscode/debugprotocol` 1.68.0 aktuell.
+  - `npm audit`: **0 Advisories** (low→critical). Lockfile-Integrität: `npm ci` in allen Gates grün. Node-Kompatibilität: alle Runtime-Pakete `engines: node >=20` (typescript >=16.20) — konsistent mit `engines: >=20`. SDK-Schema: MCP-SDK 2.5.0 nutzt zod 4 (deduped), die zod-v4-Schemata der Tools unverändert.
+  - Netzwerkzugriff verfügbar (`npm outdated`/`npm audit`/`gh api` alle erfolgreich) — kein Offline-Fall zu dokumentieren.
+- **Änderungen:**
+  - `.github/workflows/*.yml` (alle 10) — Action-Pins aktualisiert: `actions/setup-node` `949feb2…`→`8fccf15…` (v7.2.0), `github/codeql-action/init`+`analyze` `9b32540…`→`915412f…` (v4.39.5); `actions/checkout` v7-Pin unverändert (kein Dependabot-Vorschlag). YAML-Parser-Validierung: „workflows parse OK".
+  - `package-lock.json` — Lockfile-Bumps (MCP-SDK 2.5.0, @types/node 26.6.11, zod 4.6.7); `package.json`-Ranges unverändert (Dependabot-Stil).
+- **Betroffene Dateien:** `package-lock.json`, `.github/workflows/ci.yml`, `native-debug.yml`, `windows-minidump.yml`, `macos-native.yml`, `remote-debug.yml`, `postmortem.yml`, `client-cli.yml`, `codeql.yml`, `release.yml`, `authenticated-client-e2e.yml`, `ROADMAP-PROGRESS.md`, `roadmap.md`
+- **Commit:** siehe Git-Log (`chore(deps): bump MCP SDK, types and action pins within existing ranges`)
+- **Testkommando/Ergebnis:** `npm audit` → 0 Vulnerabilities; `python yaml.safe_load` über alle 10 Workflows → OK; `npm run check` → **433 Tests, 423 pass, 0 fail, 10 skip**, Exit 0 (SDK-/Types-Bumps ohne Regression); `npm ls` → eine zod-Instanz 4.6.7, SDK 2.5.0.
+- **Exit-Code:** 0
+- **Plattform:** win32, Node v26.12.1
+- **Offene Risiken:** Die vier offenen Dependabot-PRs (#77–#80) bleiben im Upstream-Repo offen — ein Merge erfordert explizite Freigabe. Der CI-Coverage-Lauf mit den neuen Schwellen steht erst nach dem Push an.
+
+---
