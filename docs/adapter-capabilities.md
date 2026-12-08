@@ -73,8 +73,11 @@ separate: native end-to-end runs live in `integration/` and the CI workflows.
   and `stop()` resolves only after the owned process actually exited.
 - Replay-only features (for example reverse execution) depend on the replay
   adapter advertising `supportsStepBack`; the gate error applies as above.
-- CI: `postmortem.yml` and the Linux workflows exercise the record/replay path
-  where `rr` is installed; unsupported hosts skip with a documented reason.
+- CI: the `native-linux-rr` job in `native-debug.yml` records and replays the
+  compiled fixture under real `rr` on Ubuntu 24.04 (`integration/rr-native.mjs`);
+  hosts without `rr` skip with the documented discovery reason, and the
+  record/replay plumbing itself is anchored by unit tests against an owned
+  fake `rr` executable (`test/rr-subprocess-regression.test.mjs`).
 
 ## Reading the runtime truth
 

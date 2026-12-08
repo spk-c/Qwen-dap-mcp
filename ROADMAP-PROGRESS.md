@@ -915,3 +915,31 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** CodeLLDB-spezifisches Verhalten (eigener Dump-Adapter-Pfad `codelldb-dump`, Extension-Discovery) bleibt CI-Beleg (windows-2022-Job); lokal nur lldb-dap verfügbar. GDB-Adapter auf Windows ohne lokalen Beleg (Linux-CI). Logs enthalten nur Pfade/Versionen, keine Secrets.
 
 ---
+
+### P3.09 — Linux/macOS native E2E
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Auftrag (roadmap.md):** Vorhandene native-debug-, macos-native- und postmortem-Workflows gegen GDB DAP/LLDB DAP/CodeLLDB prüfen; Core-Dump und Debug-Symbole, ASLR, Source Mapping. Linux rr nur wenn unterstützt, mit dokumentiertem Skip auf ungeeignetem Host. DoD: CI oder reale Runner-Nachweise; Windows-Fakes nicht als Linux/macOS-Beleg.
+- **Reale Runner-Nachweise (GitHub Actions, letzter gemeinsamer Lauf 2026-12-06, sha `4610108`, alle `success`):**
+  - `native-debug.yml` (Run 47617568627): `native-linux (gdb)` ✓, `native-linux (lldb-dap)` ✓ (ubuntu-24.04, gdb + lldb-18/clang-18, echte kompilierte Fixture, `RUN_NATIVE_DEBUGGER_TESTS=1`), `native-windows-codelldb` ✓ (windows-2022, CodeLLDB v1.12.3 offizielles Release-VSIX, MSVC `/Zi /Od /EHsc`).
+  - `postmortem.yml` (Run 47617568643): `core-linux (gdb)` ✓, `core-linux (lldb-dap)` ✓, `current-gdb-core` ✓ (ubuntu-26.04, aktueller GDB), `fedora-gdb18-core` ✓ (Fedora 44 Docker, GDB 18 — DAP `coreFile` seit 18.1) — alle mit echtem `generate-core-file`-Crash-Core und Inspect-Only-Prüfung.
+  - `macos-native.yml` (Run 47617568684): `macos` ✓ (macos-15, Apple `lldb-dap` via `xcrun`, `npm run check` + `check:pack` + `git diff --exit-code -- dist src` als Teil des Jobs).
+  - `windows-minidump.yml` (Run 47617568654): `windows-minidump` ✓ (echter Minidump, CodeLLDB).
+  - Core-Dump + Debug-Symbole: alle Linux/macOS-Jobs kompilieren mit `-g -O0 -fno-omit-frame-pointer`; der Core wird per `gdb --batch generate-core-file` aus dem Own-Fixture erzeugt (keine künstlichen Dumys); Windows uses MSVC `/Zi` + PDB nebeneinander (P3.08 + `windows-minidump.yml`).
+- **ASLR / Source Mapping / coreFile (Unit-Verankerung, grep-Belege):**
+  - ASLR: `intelligent-diagnosis-regression.test.mjs:159` („F-16: ASLR-style 64-bit addresses keep span matching exact“) und `runtime-diagnostics-regression.test.mjs:19` („semantic comparison ignores ASLR-only pointer changes and normalizes Windows paths“).
+  - Source Mapping: `adapter-config-regression.test.mjs:177-184` (LLDB-Postmortem konvertiert `sourceMap` ohne Target-Lauf; fehlende Datei → Fehler), `:264-272` (CodeLLDB-Dump-Config mit sourceMap), `security.test.mjs:11-22` (coreFile/sourceMap-Validierung inkl. Inject-Fälle), `safety-regression.test.mjs:97` (`topFrameSourceMapped`).
+  - coreFile: `adapter-config-regression.test.mjs:138-139` (GDB-Core-Config), `gdb-sequencing.test.mjs:30`, `policy-integration.test.mjs:16-20` (coreFile-Policy), plus die echten Core-E2E in `postmortem.yml`.
+- **rr (Linux record/replay):**
+  - *Befund:* Die CI-Aussage in `docs/adapter-capabilities.md` („postmortem.yml and the Linux workflows exercise the record/replay path“) war ungenau — kein Workflow installierte `rr`; die Record/Replay-Plumbing war nur über Unit-Tests mit owned fake-`rr` (`test/rr-subprocess-regression.test.mjs`: discoverRr/buildRrReplayPlan/recordWithRr/ManagedRrReplay) verankert.
+  - *Änderung:* Neuer nativer E2E `integration/rr-native.mjs` (Gate `RUN_RR_TESTS=1`): echtes `rr record` der kompilierten Fixture (normal + `crash`), manageder Loopback-Replay-Endpunkt (`rr replay -s <port>`), GDB-DAP-Attach über `buildGdbDapRemoteAttachConfiguration`, Verifikation Breakpoint/Stack/Locals/Normal-Exit bzw. frischem `exception`/`signal`-Stop mit `crash_marker`-Frame; Cleanup asserted (`isRunning=false`, `pending=0`, Replay-Prozess exited). Hosts ohne `rr` skippen mit dem dokumentierten Discovery-Grund.
+  - *CI:* Neuer Job `native-linux-rr` in `native-debug.yml` (ubuntu-24.04, `apt install gdb rr g++` — rr 5.7.0 in noble/universe verifiziert via packages.ubuntu.com); Doku-Abschnitt `rr` in `docs/adapter-capabilities.md` auf die tatsächliche Abdeckung korrigiert.
+  - *Lokaler Skip-Beleg (win32):* ohne Env → 3/3 skip; mit `RUN_RR_TESTS=1` → 2/3 skip (dokumentierter Linux-only-Grund) + 1 pass (Skip-Grund-Test). Der echte rr-Lauf ist CI-Beleg (kein Linux-Runner auf dieser Maschine; Kali-VM nicht erreichbar).
+- **Betroffene Dateien:** neu `integration/rr-native.mjs`, `.github/workflows/native-debug.yml` (Job `native-linux-rr`), `docs/adapter-capabilities.md` (rr-Abschnitt korrigiert), `roadmap.md`
+- **Commit:** siehe Git-Log (`test(integration): add native rr record/replay E2E with documented skip`)
+- **Testkommando/Ergebnis:** `node --test integration/rr-native.mjs` → Skip-Pfade wie oben (0 fail); `npm run check` → **393 Tests, 383 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module clean; strict-Budget 0 Diagnostics; check:docs 43 Links OK; check:package v0.19.4, 52 Module; CI-RUNS wie oben (alle `success`, `gh run list`/`gh run view`-Belege).
+- **Exit-Code:** 0
+- **Plattform:** win32 (Lokal); Linux/macOS-Nachweise über reale GitHub-Runner
+- **Offene Risiken:** Der neue `native-linux-rr`-Job ist beim ersten Branch-Push CI-seitig zu verifizieren (perf_event_open auf GitHub-Runnern ist für rr dokumentiert supportive; Ubuntu-24.04-Paket rr 5.7.0 bestätigt). Reverse-Execution-Vertiefung unter rr (stepBack) bleibt beim GDB-Capability-Gate verankert, nicht separat als rr-E2E getestet.
+
+---

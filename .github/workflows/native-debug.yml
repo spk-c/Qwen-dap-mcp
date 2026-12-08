@@ -50,6 +50,30 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Execute real DAP integration tests
         run: node --test integration/native-debug.mjs
+  native-linux-rr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+      - name: Install native debuggers and rr
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdb rr g++
+          rr --version
+      - name: Build C++ fixture with symbols
+        run: |
+          mkdir -p integration/bin
+          g++ -std=c++17 -g -O0 -fno-omit-frame-pointer integration/fixture/native-debug.cpp -o integration/bin/native-debug
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Record and replay the fixture under real rr
+        env:
+          RUN_RR_TESTS: '1'
+          NATIVE_DAP_PATH: /usr/bin/gdb
+          NATIVE_DAP_BINARY: ${{ github.workspace }}/integration/bin/native-debug
+        run: node --test integration/rr-native.mjs
   native-windows-codelldb:
     runs-on: windows-2022
     timeout-minutes: 15
