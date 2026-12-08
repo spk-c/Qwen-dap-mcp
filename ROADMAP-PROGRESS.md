@@ -875,3 +875,23 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Offene Risiken:** Kein Gemini-/Cursor-/VS-Code-Echtlauf-Beleg auf dieser Maschine (CI pinnt ebenfalls nur claude/codex) — supporting Level entsprechend dokumentiert. Qwen-0.29.6-CLI-Qurks sind Client-Verhalten, kein Server-Fix nötig; die Registrierung selbst ist über die Settings-Datei eindeutig belegt.
 
 ---
+
+### P3.07 — Issue #68: authentifizierte Modell-E2E
+
+- **Status:** abgeschlossen offline; Paid-Lauf deferred (2026-12-08)
+- **Auftrag (roadmap.md):** Bestehenden Trace-Verifier, Preflight `scripts/check-auth-e2e-cli-flags.mjs` und Workflow `authenticated-client-e2e.yml` prüfen, offline testen. Paid Claude/Codex nur bei expliziter Freigabe. DoD: Offline-Nachweis + bei Freigabe echte Workflow-URL; andernfalls offen/deferred, Issue nicht fälschlich schließen.
+- **Geprüfte Bausteine:**
+  - *Trace-Verifier:* `verifiedClaudeInvocation`/`verifiedCodexInvocation` in `integration/mcp-e2e-trace.mjs` — strukturierte Tool-Events mit Erfolgsgarantie; abgedeckt durch `test/authenticated-client-trace.test.mjs` (7/7 grün, inkl. P3.05-Erweiterungen).
+  - *Preflight:* `scripts/check-auth-e2e-cli-flags.mjs` prüft die CLI-Flags des gepinnten Claude/Codex ohne Inferenz (`--mcp-config`, `--strict-mcp-config`, `--allowedTools`, `--tools`, `--output-format`, `--verbose` bzw. `--json`, `--ephemeral`, `--sandbox`, `--skip-git-repo-check`).
+  - *Workflow:* `authenticated-client-e2e.yml` — manuell (`workflow_dispatch`), explizites Approval-Typen `APPROVE_PAID_MCP_E2E`, Environment `paid-ai-e2e`, Secrets `ANTHROPIC_API_KEY`/`OPENAI_API_KEY`, Runner `integration/authenticated-model-e2e.mjs` (bounded, read-only, ein Request pro Client, Transkripte werden bewusst nicht geloggt).
+- **Befund (Windows, behoben):** Preflight scheiterte lokal mit `codex exec --help help is unavailable` — `where.exe codex` liefert zuerst den extensionless POSIX-Shim (ENOENT beim direkten Spawn), und `.cmd`-Shims sind unter Node ≥ 20.12 ohne Shell nicht spawnbar (EINVAL). Fix in beiden Skripts (`scripts/check-auth-e2e-cli-flags.mjs`, `integration/authenticated-model-e2e.mjs`): `resolveSpawn()` liest den `.cmd`-Shim, extrahiert seinen `node_modules\…\*.js`-Einstieg und startet über `process.execPath`; cmd.exe-Retry als Safety-Net. Danach Preflight grün für Claude Code 2.1.247 (`claude.exe` nativ) und Codex CLI 0.174.0 (`codex.js` via node), ohne DEP0190-Warnung. `codex.js --version` direkt via node zusätzlich verifiziert.
+- **Issue #68:** bleibt **OPEN** (state verifiziert via `gh issue view 68`) — Coverage-Anteil (P3.15) noch offen, Paid-Lauf deferred. Nicht fälschlich geschlossen.
+- **Paid-Lauf:** ohne explizite Freigabe in dieser Session nicht ausgeführt → `authenticated-client-e2e.yml` bleibt manueller Workflow; Offline-Nachweis steht.
+- **Betroffene Dateien:** `scripts/check-auth-e2e-cli-flags.mjs`, `integration/authenticated-model-e2e.mjs`, `roadmap.md`
+- **Commit:** `66e0e96` `fix(e2e): launch Windows npm CLI shims through their JS entry points`
+- **Testkommando/Ergebnis:** `node scripts/check-auth-e2e-cli-flags.mjs` → beide Clients OK (vorher: codex ENOENT-Fehler); `node --check integration/authenticated-model-e2e.mjs` → OK; `node --test test/authenticated-client-trace.test.mjs` → 7/7; `npm run check` → **393 Tests, 383 pass, 0 fail, 10 skip**, Exit 0; Build 52 Module; strict-Budget 0; check:docs 43 Links; check:package v0.19.4.
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** Paid-Workflow (claude/codex mit echten Secrets) nur bei Freigabe lauffähig — Struktur und Runner sind offline verifiziert, der authentifizierte Live-Lauf bleibt ausstehend (deferred, dokumentiert).
+
+---
