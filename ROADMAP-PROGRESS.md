@@ -89,4 +89,80 @@ Format pro Aufgabe: ID, Status, betroffene Dateien, Commit-SHA, Testkommando, Ex
 - **Plattform:** win32
 - **Offene Risiken:** keine; Fix-Commits verifiziert, Tests grün, EOL stabil.
 
+### P0.05 — Audit-Inventar synchronisieren
+
+- **Status:** abgeschlossen (2026-12-08)
+- **Commit-Entscheidung untracked Dateien** (Secret-Scan: keine Tokens/Passwörter in QWEN.md, .lsp.json, scripts/, .qwen/):
+  - `da92269` `chore(lsp)`: `.lsp.json`, `scripts/lsp-launch.mjs`, `scripts/setup-lsp.mjs`, `scripts/check-lsp.py`, `docs/lsp-setup.md`, `.gitignore`-Erweiterung — portables User-Arbeitspaket (2026-12-08 auf Windows verifiziert laut docs/lsp-setup.md)
+  - `078f745` `docs`: `docs/bug-audit-2026-11-28.md` (historisches Dokument), `roadmap.md`, `ROADMAP-PROGRESS.md`, `QWEN.md`, `.qwen/skills/auto-skill-deep-audit-runbook/SKILL.md`
+  - `.qwen/skill-curator.json` = lokaler Tool-State (Nutzungszeiten) → nicht committet, via `.gitignore` (`/.qwen/skill-curator.json`) erfasst
+  - `.bak.*`-Dateien und `compile_commands.json` bereits über bestehende `.gitignore`-Regeln abgedeckt
+- **Working Tree nach Commits:** sauber (nur ignorierte Einträge), Branch `roadmap/v0.20.0` @ `078f745`
+- **Statusmatrix F-1–F-48** (aktuelle Dateipfade; Auditbericht bleibt historisches Dokument):
+
+**Behoben durch lokale Fix-Commits (14, alle mit Regressionstest, P0.04):**
+
+| ID | Schwere | Commit | Aktueller Pfad | Test |
+|---|---|---|---|---|
+| F-1 | P1 | 48bd154 | `src/diagnostics/path-normalization.ts` | safety-regression |
+| F-2 | P1 | 9db17f5 | `src/tools/find-writer.ts` | find-writer-regression |
+| F-3 | P2 | 7b10396 | `src/tools/find-writer.ts` | find-writer-regression |
+| F-4 | P2 | c269a6b | `src/dap/guarded-session.ts` | safety-regression |
+| F-5 | P2 | fd3a2db | `src/dap/session.ts` | thread-stop-wait-regression |
+| F-6 | P2 | a53c255 | `src/dap/connection.ts` | transport-regression |
+| F-7 | P2 | c6e4cd5 | `src/diagnostics/runtime-v2.ts` | thread-timeline-regression |
+| F-8 | P2 | ca548bd | `src/diagnostics/address-parser.ts` | address-parser-regression |
+| F-10 | P2 | a5becf0 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-11 | P2 | a5becf0 | `src/tools/runtime-v2.ts` | tool-lifecycle-regression |
+| F-12 | P2 | bc7d1e1 | `src/adapters/rr-replay.ts` | rr-subprocess-regression |
+| F-13 | P2 | 8641ab8 | `src/tools/run-to-stop.ts` | run-to-stop-regression |
+| F-14 | P2 | aaeb22f | `src/index.ts` | stdio-fatal-exit-regression |
+| F-15 | P2 | 9a5f726 | `src/diagnostics/runtime-diff.ts` | runtime-diagnostics-regression |
+
+**Bereinigt (1):** F-29 (P3, Junk-Dateien Repo-Root) — heute verifiziert: alle 5 Dateien weg, keine junk-getrackten Dateien.
+
+**Offen (33, geplant in P1/P2):**
+
+| ID | Schwere | Pfad (aktuell) | Aufgabe |
+|---|---|---|---|
+| F-9 | P2 | `src/tools/agent-diagnostics.ts` | P1.01 |
+| F-16 | P2 | `src/diagnostics/intelligent-diagnosis.ts` | P1.02 |
+| F-17 | P3 | `src/diagnostics/symbol-doctor.ts` | P2.01 |
+| F-18 | P2 | `src/diagnostics/autonomous-cycle.ts` | P1.03 |
+| F-19 | P2 | `src/diagnostics/runtime-v2.ts` + `address-parser.ts` | P1.04 |
+| F-20 | P3 | `src/evidence-bundle.ts` (informationUri SLP-DEV1 → spk-c; heute bestätigt noch vorhanden) | P2.02 |
+| F-21 | P3 | `src/logger.ts` | P1.05 |
+| F-22 | P3 | `src/logger.ts` | P1.05 |
+| F-23 | P3 | `src/server.ts` | P1.11 |
+| F-24 | P3 | `src/toolset.ts` | P2.03 |
+| F-25 | P3 | `src/evidence-bundle.ts` | P2.02 |
+| F-26 | P3 | `src/evidence-bundle.ts` (O_NOFOLLOW `?? 0`; heute bestätigt noch vorhanden) | P1.06 |
+| F-27 | P3 | `.gitignore` | P2.02 |
+| F-28 | P3 | `README.md` (Modulzahl) | P2.02 |
+| F-30 | P3 | `src/dap/postmortem-normalization.ts` | P2.04 |
+| F-31 | P3 | `src/dap/hol-guard-policy.ts` | P1.07 |
+| F-32 | P3 | `src/dap/session.ts` | P1.11 |
+| F-33 | P3 | `src/adapters/lldb-dap.ts`, `codelldb.ts` | P2.01 |
+| F-34 | P3 | `src/adapters/rr.ts`, `rr-replay.ts` | P1.11 |
+| F-35 | P3 | `src/adapters/gdb-dap.ts` | P2.01 |
+| F-36 | P3/SUSP. | `src/adapters/codelldb-dump.ts` | P1.08 |
+| F-37 | P3 | `src/tools/advanced-runtime.ts` | P2.05 |
+| F-38 | P3 | `src/tools/hang-diagnostics.ts` | P2.05 |
+| F-39 | P3 | `src/tools/runtime-v2.ts` | P2.05 |
+| F-40 | P3/SUSP. | `src/tools/value-tracing.ts` | P2.05 |
+| F-41 | P3 | `src/tools/register-session-tools.ts` | P2.03 |
+| F-42 | P3 | `src/tools/register-dump-tools.ts` | P1.08 |
+| F-43 | P3 | `src/tools/child-debug.ts` | P1.08 |
+| F-44 | P3/SUSP. | `src/tools/register-differential-tools.ts` | P1.08 |
+| F-45 | P3 | `src/tools/register-lldb-dap-tools.ts` | P2.03 |
+| F-46 | P3/SUSP. | `src/tools/register-gdb-dap-tools.ts` | P1.08 |
+| F-47 | P3 | `src/diagnostics/analyze-snapshot.ts` | P2.04 |
+| F-48 | P3 | `src/evidence-bundle.ts` | P1.06 |
+
+- **Check:** 14 + 1 + 33 = 48 ✓ — kein Finding verloren, alle eindeutig einer Aufgabe zugeordnet.
+- **Testkommando:** — (Git-/Doku-Operationen)
+- **Exit-Code:** 0
+- **Plattform:** win32
+- **Offene Risiken:** F-36/F-40/F-44/F-46 sind SUSPECTED — vor Fix zuerst reproduzieren (Roadmap-Vorgabe), nicht blind patchen.
+
 ---
