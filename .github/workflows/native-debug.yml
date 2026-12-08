@@ -52,16 +52,22 @@ jobs:
         run: node --test integration/native-debug.mjs
   native-linux-rr:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
-      - name: Install native debuggers and rr
+      - name: Install native debugger and rr build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gdb rr g++
+          # Package set mirrors rr's own github-actions-build.sh recipe:
+          # g++-multilib for the -m32 capability check, capnproto for the
+          # capnp code generator, zlib/zstd for ELF compression handling.
+          # lldb and python3-pexpect satisfy rr's WILL_RUN_TESTS configure-time
+          # probes (gdb/lldb binary probe via --version, pexpect import check);
+          # jq avoids the CMake tooling warning during configure.
+          sudo apt-get install -y --no-install-recommends gdb lldb python3-pexpect jq g++ cmake ninja-build pkg-config g++-multilib libacl1-dev zlib1g-dev libzstd1 libzstd-dev capnproto libcapnp-dev python3
           # Mirror rr's own CI environment (github-actions-test.sh): level 0
           # perf_event_paranoid for unprivileged recording, relaxed Yama and
           # AppArmor user-namespace restrictions for the replay path.
@@ -69,6 +75,17 @@ jobs:
           sudo sysctl kernel.yama.ptrace_scope=0
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || true
           sysctl kernel.perf_event_paranoid kernel.yama.ptrace_scope || true
+      - name: Build rr 5.10.0 from source
+        # Ubuntu noble only ships rr 5.7.0, whose static CPUID table predates
+        # Granite Rapids (cpu_type 0xa06d0) and hard-FATALs on it during
+        # record initialization. 5.10.0 is the first release with Granite
+        # Rapids support; hosted runners increasingly expose that CPU model.
+        run: |
+          git clone --depth 1 --branch 5.10.0 https://github.com/rr-debugger/rr /tmp/rr-src
+          cmake -S /tmp/rr-src -B /tmp/rr-obj -G Ninja -DCMAKE_BUILD_TYPE=DEBUG -Dstaticlibs=FALSE
+          cmake --build /tmp/rr-obj
+          sudo cmake --install /tmp/rr-obj
+          command -v rr
           rr --version
       - name: Show perf PMU environment
         run: |

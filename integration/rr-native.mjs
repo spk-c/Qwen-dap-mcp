@@ -1,10 +1,12 @@
 // Run explicitly with RUN_RR_TESTS=1 on a Linux host with a real rr install.
 // Records the compiled fixture under rr, starts the managed loopback replay
 // endpoint, and attaches GDB DAP to verify breakpoint, stack, locals and the
-// recorded crash stop. Hosts without rr skip with the documented reason.
+// recorded crash stop. Hosts without rr skip with the documented reason; when
+// the installed rr does not recognize the host CPU microarchitecture, a probe
+// record skips the record/replay tests with the concrete rr output.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as netServer } from 'node:net';
@@ -25,6 +27,8 @@ let rrAvailable = true;
 let rrSkipReason = 'rr record/replay is supported only on Linux hosts with an installed rr executable.';
 let pmuAvailable = true;
 let pmuSkipReason = 'The hardware PMU probe only runs on the Linux test host.';
+let cpuRecognized = true;
+let cpuSkipReason = '';
 
 // x86 registers its hardware PMU as the 'cpu' event source; ARM and other
 // hosts expose names like armv8_pmuv3_0. Any such device means PERF_TYPE_RAW
@@ -61,6 +65,38 @@ if (active) {
     const pmu = detectHardwarePmu();
     pmuAvailable = pmu.available;
     pmuSkipReason = pmu.detail;
+    // rr resolves the CPU microarchitecture from a static CPUID table at
+    // record initialization and hard-FATALs on models it does not know yet
+    // (for example Granite Rapids cpu_type 0xa06d0 on rr 5.7.0). Probe one
+    // real record so an unrecognized host CPU skips with the concrete rr
+    // output instead of failing opaquely inside every test.
+    if (rrAvailable && pmuAvailable) {
+        const probeRoot = mkdtempSync(join(tmpdir(), 'qwen-rr-cpu-probe-'));
+        try {
+            const probe = recordWithRr({
+                program,
+                args: [],
+                traceDir: join(probeRoot, 'trace'),
+                timeoutMs: 60_000,
+                rrArgs: ['-F'],
+                ...(rrPath ? { rrPath } : {}),
+            });
+            if (!probe.success) {
+                const output = `${probe.stderr}\n${probe.stdout}`;
+                if (/CPU (?:type|family)[^\n]*unknown/i.test(output)) {
+                    cpuRecognized = false;
+                    const tail = output.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' | ');
+                    cpuSkipReason = `rr ${probe.rr.version} does not recognize this host CPU microarchitecture: ${tail}`;
+                }
+            }
+        }
+        catch {
+            // Any other probe problem is surfaced by the tests themselves.
+        }
+        finally {
+            rmSync(probeRoot, { recursive: true, force: true });
+        }
+    }
 }
 
 function rrTestSkip() {
@@ -70,6 +106,8 @@ function rrTestSkip() {
         return rrSkipReason;
     if (!pmuAvailable)
         return `Hardware PMU unavailable: ${pmuSkipReason}`;
+    if (!cpuRecognized)
+        return cpuSkipReason;
     return false;
 }
 
@@ -100,8 +138,14 @@ function recordFixture(recordArgs) {
 
 async function withReplay(recordArgs, verify) {
     const { traceDir, recorded } = recordFixture(recordArgs);
-    assert.ok(recorded.success && existsSync(traceDir) && readdirSync(traceDir).length > 0,
-        `rr record must succeed and produce a non-empty trace directory (exit ${String(recorded.exitStatus)}, signal ${String(recorded.signal)}): ${(recorded.stderr || recorded.stdout || 'no output').slice(-400)}`);
+    // rr propagates the tracee's fatal signal (RecordCommand.cc). A crash
+    // recording is only accepted for this deliberate SIGSEGV fixture, and
+    // must still replay to the crash_marker stack below.
+    const expectedStatus = recordArgs[0] === 'crash'
+        ? recorded.exitStatus === null && recorded.signal === 'SIGSEGV'
+        : recorded.success && recorded.exitStatus === 0;
+    assert.ok(expectedStatus && existsSync(traceDir) && readdirSync(traceDir).length > 0,
+        `rr record must produce the expected status and a non-empty trace directory (exit ${String(recorded.exitStatus)}, signal ${String(recorded.signal)}): ${(recorded.stderr || recorded.stdout || 'no output').slice(-400)}`);
     const port = await availablePort();
     const replay = new ManagedRrReplay();
     const session = new GuardedDapSession({
@@ -161,10 +205,33 @@ test('rr record/replay: breakpoint, stack, locals and clean exit under real rr',
         for (const scope of scopes.filter((s) => s.variablesReference > 0).slice(0, 3))
             vars.push(...await session.variables(scope.variablesReference, 0, 30));
         assert.ok(vars.some((v) => /value|observed/.test(v.name)), 'Inspect C++ fixture variables');
-        const exit = session.connection.waitForEvent('exited', 30_000);
-        void exit.catch(() => undefined);
-        await session.continueExecution(threadId, false);
-        const event = await exit;
+        // rr may stop at the last task's exit with a synthetic SIGKILL to
+        // permit reverse execution. A further forward resume reports exited.
+        // Arm both events before continuing, and cancel the losing waiter.
+        const controller = new AbortController();
+        const terminal = Promise.race([
+            session.connection.waitForEvent('exited', 30_000, undefined, false, controller.signal),
+            session.connection.waitForEvent('stopped', 30_000, undefined, false, controller.signal),
+        ]);
+        void terminal.catch(() => undefined);
+        let event;
+        try {
+            await session.continueExecution(threadId, false);
+            event = await terminal;
+        } finally {
+            controller.abort();
+        }
+        if (event.event === 'stopped') {
+            assert.ok(['exception', 'signal'].includes(event.body?.reason),
+                `Unexpected stop before rr exit: ${JSON.stringify(event.body)}`);
+            const stoppedThread = event.body?.threadId ?? threadId;
+            const siginfo = await session.evaluate('$_siginfo.si_signo');
+            assert.equal(Number(siginfo.result), 9, 'rr end-of-trace stop must be the synthetic SIGKILL');
+            const exit = session.connection.waitForEvent('exited', 30_000);
+            void exit.catch(() => undefined);
+            await session.continueExecution(stoppedThread, false);
+            event = await exit;
+        }
         assert.equal(event.body?.exitCode, 0, 'Normal fixture must exit successfully under replay');
     });
 });

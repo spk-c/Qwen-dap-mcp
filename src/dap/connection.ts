@@ -33,7 +33,9 @@ const KILL_GRACE_MS = 2_000;
 // glibc >= 2.24 posix_spawn() returns success even when the exec fails; the
 // child then exits 127 within a tick. Confirm the child is still alive for
 // this window before start() resolves so a silent exec failure rejects.
-const SPAWN_CONFIRM_WINDOW_MS = 50;
+// On Windows, process startup and exit notification can exceed 50 ms under
+// CI load. Allow extra time there without slowing POSIX adapter startup.
+const SPAWN_CONFIRM_WINDOW_MS = process.platform === 'win32' ? 250 : 50;
 function childHasExited(child: ChildProcess): boolean {
     return child.exitCode !== null || child.signalCode !== null;
 }
